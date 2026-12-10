@@ -1,0 +1,12 @@
+{
+  "skills": {
+    "npm-token": {
+      "commit": "36f135390159cbc16e7e6df14a86c2d53bc7af2e",
+      "computedHash": "22df3c82ce709fe2e8d71cb74841137dd27f6ec269b1be2cc685e4a5109d579d",
+      "skillPath": "npm-token/SKILL.md",
+      "source": "hongmengchen/skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

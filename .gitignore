@@ -1,3 +1,4 @@
 /npm-token
 *.test
 .DS_Store
+/.claude/skills/npm-token/
