@@ -22,6 +22,19 @@ $ npm-token
   ↑↓ 选择  ·  enter 换 token  ·  R 现在换新  ·  a 自动开关  ·  e 看条目  ·  r 检查  ·  q 退出
 ```
 
+## Harness Desk 插件
+
+[Harness Desk](https://github.com/hongmengchen/harness-desk) v1.2.1 及以上的 Windows x64 版支持这个可选插件。准备好 Node.js 24，在「插件 → 发现」搜索 **npm Token** 并安装。点击侧栏的「npm」，再点击右上角的「在终端打开」。在工具主界面按 Esc 退出。
+
+```powershell
+hd discover
+hd install npm-token --yes
+hd run npm-token --tui
+hd run npm-token --json -- --version
+```
+
+HD 插件包与独立版复用同一份 Windows 可执行文件。校验程序和查看使用说明不读取凭据。使用当前用户的 ~/.npmrc。不会切换项目的 registry。打开终端会检查配置中的 registry 凭据。在终端中确认的修改会影响共用配置。HD 入口不执行自动换新，由插件中心管理版本。卸载插件保留用户配置。请勿在参数中传递凭据。
+
 ## Harness Terminal 插件
 
 可以独立使用，也可以从 [Harness Terminal](https://github.com/hongmengchen/harness-terminal) 的终端列表打开。两种入口使用同一个可执行文件和现有配置。退出插件后返回管理器。

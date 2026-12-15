@@ -3,7 +3,7 @@
   "id": "npm-token",
   "name": "npm Token",
   "description": "检查和更新 npm registry 凭据",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "repository": "hongmengchen/npm-token",
   "runtime": "tui",
   "engines": {
@@ -20,5 +20,35 @@
     "linux/arm64",
     "windows/amd64",
     "windows/arm64"
-  ]
+  ],
+  "desk": {
+    "label": "npm",
+    "letter": "N",
+    "color": "#b73743",
+    "title": "检查 npm registry 凭据",
+    "hint": "进入终端后，工具会向已配置的服务检查有效性。",
+    "config": "使用当前用户的 ~/.npmrc。不会切换项目的 registry。",
+    "keys": [
+      [
+        "↑ ↓",
+        "选择凭据"
+      ],
+      [
+        "Enter",
+        "手动更新"
+      ],
+      [
+        "E",
+        "查看条目"
+      ],
+      [
+        "r",
+        "重新检查"
+      ],
+      [
+        "Q",
+        "退出工具"
+      ]
+    ]
+  }
 }

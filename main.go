@@ -12,7 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "0.8.0"
+var version = "0.8.1"
 
 func main() {
 	if pluginInfo(os.Args[1:], os.Stdout) {

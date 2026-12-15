@@ -129,7 +129,7 @@ func newTuiModel(path string) tuiModel {
 // maybeAutoRotate 在列表第一次加载出来时看一眼开关：开着、管的是这个文件、
 // 有 token 进了阈值，就直接让 GitLab 换一组（只换一组，剩下的留给下次启动或定时 refresh）。
 func (m tuiModel) maybeAutoRotate() (tea.Model, tea.Cmd) {
-	if m.autoTried || !m.autoOn || m.autoErr != "" || len(m.items) == 0 {
+	if inDesk() || m.autoTried || !m.autoOn || m.autoErr != "" || len(m.items) == 0 {
 		return m, nil
 	}
 	if !m.auto.targets(m.path) {
@@ -198,6 +198,9 @@ func (m tuiModel) toggleAuto() (tea.Model, tea.Cmd) {
 }
 
 func (m tuiModel) Init() tea.Cmd {
+	if inDesk() {
+		return tea.Batch(m.spin.Tick, tuiLoadCmd(m.path))
+	}
 	return tea.Batch(m.spin.Tick, tuiLoadCmd(m.path), checkVersionCmd())
 }
 
@@ -212,7 +215,7 @@ func checkVersionCmd() tea.Cmd {
 }
 
 func (m tuiModel) canUpdate() bool {
-	return m.updatedTo == "" && m.latest != "" && isNewer(m.latest, version)
+	return !inDesk() && m.updatedTo == "" && m.latest != "" && isNewer(m.latest, version)
 }
 
 // selfUpdateCmd 下载并替换当前可执行文件；替换后要重开程序才会用上新版本
@@ -373,6 +376,10 @@ func (m tuiModel) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.state = tuiRotateConfirm
 			}
 		case "a":
+			if inDesk() {
+				m.note = "请在独立工具中管理自动换新"
+				return m, nil
+			}
 			return m.toggleAuto()
 		case "r":
 			m.state = tuiLoading
@@ -646,7 +653,10 @@ func (m tuiModel) viewList() string {
 	}
 
 	b.WriteString("\n")
-	hints := []string{"↑↓", "选择", "enter", "换 token", "R", "现在换新", "a", "自动开关", "e", "看条目", "r", "检查"}
+	hints := []string{"↑↓", "选择", "enter", "换 token", "R", "现在换新", "e", "看条目", "r", "检查"}
+	if !inDesk() {
+		hints = append(hints, "a", "自动开关")
+	}
 	if m.canUpdate() {
 		hints = append(hints, "U", "升级")
 	}
@@ -657,6 +667,9 @@ func (m tuiModel) viewList() string {
 
 // autoStatus 在标题行里显示自动换新开关的状态
 func (m tuiModel) autoStatus() string {
+	if inDesk() {
+		return styles.Dim.Render("  ·  仅手动换新")
+	}
 	switch {
 	case m.autoErr != "":
 		return styles.Warn.Render("  ·  自动开关读不了")
@@ -671,6 +684,9 @@ func (m tuiModel) autoStatus() string {
 
 // updateStatus 显示当前版本之外的一小段状态：检查中 / 已是最新 / 可升级 / 已升级
 func (m tuiModel) updateStatus() string {
+	if inDesk() {
+		return styles.Dim.Render("  ·  由 HD 管理版本")
+	}
 	switch {
 	case m.updatedTo != "":
 		return styles.Good.Render("  ·  已更新到 " + m.updatedTo + "，重开生效")
