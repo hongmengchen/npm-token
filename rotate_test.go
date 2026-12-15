@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -280,7 +281,7 @@ func TestPerformRotationVerifyFailedKeepsRecovery(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(rec)) != testNewToken {
 		t.Errorf("恢复文件里应有新 token: %v", err)
 	}
-	if info, err := os.Stat(out.Recovery); err == nil && info.Mode().Perm() != 0o600 {
+	if info, err := os.Stat(out.Recovery); err == nil && (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
 		t.Errorf("恢复文件权限 = %v, want 0600", info.Mode().Perm())
 	}
 }

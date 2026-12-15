@@ -650,7 +650,7 @@ func (m tuiModel) viewList() string {
 	if m.canUpdate() {
 		hints = append(hints, "U", "升级")
 	}
-	hints = append(hints, "q", "退出")
+	hints = append(hints, "q", exitHint())
 	b.WriteString(tuiHints(hints...))
 	return b.String()
 }

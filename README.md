@@ -22,6 +22,20 @@ $ npm-token
   ↑↓ 选择  ·  enter 换 token  ·  R 现在换新  ·  a 自动开关  ·  e 看条目  ·  r 检查  ·  q 退出
 ```
 
+## Harness Terminal 插件
+
+可以独立使用，也可以从 [Harness Terminal](https://github.com/hongmengchen/harness-terminal) 的终端列表打开。两种入口使用同一个可执行文件和现有配置。退出插件后返回管理器。
+
+```sh
+hmck install npm-token
+hmck run npm-token
+hmck plugin lock npm-token
+hmck plugin unlock npm-token
+hmck upgrade npm-token
+```
+
+[插件清单](plugin.json) 随二进制一同发布。运行 `npm-token --plugin-manifest` 可离线查看，不读取用户配置。使用 `hmck plugin disable npm-token` 停用管理器入口，`hmck plugin enable npm-token` 恢复。停用和锁定只约束管理器，独立命令仍可使用。
+
 ## 安装
 
 macOS / Linux：

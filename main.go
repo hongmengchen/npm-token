@@ -12,9 +12,14 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "0.7.2"
+var version = "0.8.0"
 
-func main() { os.Exit(run(os.Args[1:])) }
+func main() {
+	if pluginInfo(os.Args[1:], os.Stdout) {
+		return
+	}
+	os.Exit(run(os.Args[1:]))
+}
 
 func run(args []string) int {
 	if len(args) == 0 {
@@ -63,6 +68,7 @@ func usage(w io.Writer) {
 	fmt.Fprintf(w, `npm-token %s — 检查并更新 ~/.npmrc 里的 registry token
 
 用法:
+  npm-token --plugin-manifest  输出 Harness Terminal 插件清单（不读取配置）
   npm-token                       终端里打开 TUI；管道里输出检查结果
   npm-token tui [--file PATH]     强制打开 TUI
   npm-token check [--file PATH] [--json] [--no-color]
