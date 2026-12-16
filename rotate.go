@@ -134,7 +134,12 @@ func daysLeft(date string) (int, bool) {
 	if err != nil {
 		return 0, false
 	}
-	return int(time.Until(exp.Add(24*time.Hour)).Hours() / 24), true
+	// GitLab expires the token at 00:00 UTC on the named day.
+	remaining := time.Until(exp)
+	if remaining <= 0 {
+		return -1, true
+	}
+	return int((remaining-1)/(24*time.Hour)) + 1, true
 }
 
 // rotateGitLabToken 调 GitLab 的 self-rotate 接口，返回新 token 和新的到期日。

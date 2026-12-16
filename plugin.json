@@ -2,8 +2,8 @@
   "schema": 1,
   "id": "npm-token",
   "name": "npm Token",
-  "description": "检查和更新 npm registry 凭据",
-  "version": "0.8.2",
+  "description": "私有依赖诊断、GitLab 凭据轮换与 npm 登录",
+  "version": "0.9.0",
   "repository": "hongmengchen/npm-token",
   "runtime": "tui",
   "engines": {
@@ -24,9 +24,9 @@
   "desk": {
     "label": "npm",
     "color": "#dc4554",
-    "title": "检查 npm registry 凭据",
-    "hint": "进入终端后，工具会向已配置的服务检查有效性。",
-    "config": "使用当前用户的 ~/.npmrc。不会切换项目的 registry。",
+    "title": "开发认证状态",
+    "hint": "按 D 诊断项目依赖，按 L 使用官方 CLI 登录。",
+    "config": "仅检查用户配置中的私有源。启用插件时自动检查到期与访问异常，桌面助手可提醒。",
     "keys": [
       [
         "↑ ↓",
@@ -34,8 +34,10 @@
       ],
       [
         "Enter",
-        "手动更新"
+        "选择操作"
       ],
+      ["D", "诊断项目"],
+      ["L", "官方登录"],
       [
         "E",
         "查看条目"

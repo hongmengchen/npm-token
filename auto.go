@@ -156,6 +156,15 @@ type autoProblem struct {
 	Reason string
 }
 
+func privateOnly(items []tokenItem) []tokenItem {
+	var list []tokenItem
+	for _, item := range items {
+		if !public(item) {
+			list = append(list, item)
+		}
+	}
+	return list
+}
 func checkRefreshable(items []tokenItem) []autoProblem {
 	var out []autoProblem
 	for _, it := range items {
@@ -243,6 +252,7 @@ func runAutoOn(fl autoFlags) int {
 		fmt.Fprintf(os.Stderr, "读不了 %s: %v\n", path, err)
 		return 2
 	}
+	items = privateOnly(items)
 	if len(items) == 0 {
 		fmt.Fprintf(os.Stderr, "%s 里没有 //host/:_authToken 条目，没什么可自动换的\n", path)
 		return 2
@@ -374,7 +384,7 @@ func runAutoStatus(fl autoFlags) int {
 	items, _, loadErr := loadTokenItems(path)
 	var problems []autoProblem
 	if loadErr == nil {
-		problems = checkRefreshable(items)
+		problems = checkRefreshable(privateOnly(items))
 	}
 
 	if fl.asJSON {

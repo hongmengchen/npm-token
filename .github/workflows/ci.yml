@@ -28,6 +28,7 @@ jobs:
           node-version: "24"
       - name: Restore embedded skill
         run: npx --yes skills@1.10.1 install --frozen-lockfile --agent claude-code
+      - run: node --test desk/reminders.test.cjs
       - name: gofmt
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...

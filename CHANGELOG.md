@@ -2,6 +2,10 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/npm-token/releases)。
 
+## [0.9.0] - 2026-12-16
+
+- 开发认证首页、官方 CLI 登录、项目级 doctor 和 HD 桌面助手提醒。详见[版本说明](releases/v0.9.0.md)。
+
 ## [0.8.2] - 2026-12-16
 
 - 启用「值班员」系列的红色包裹精灵，终端根据可用空间选择六行或三行像素版。

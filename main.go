@@ -12,7 +12,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 )
 
-var version = "0.8.2"
+var version = "0.9.0"
 
 func main() {
 	if pluginInfo(os.Args[1:], os.Stdout) {
@@ -30,11 +30,25 @@ func run(args []string) int {
 		return runCheck(nil)
 	}
 
+	if len(args) == 1 {
+		switch args[0] {
+		case "--version", "-v":
+			args = []string{"version"}
+		case "--help", "-h":
+			args = []string{"help"}
+		}
+	}
 	cmd := "check"
 	if !strings.HasPrefix(args[0], "-") {
 		cmd, args = args[0], args[1:]
 	}
 	switch cmd {
+	case "doctor":
+		return runDoctor(args, false)
+	case "alerts":
+		return runDoctor(args, true)
+	case "login":
+		return runLogin(args)
 	case "check":
 		return runCheck(args)
 	case "tui", "ui":
@@ -68,6 +82,8 @@ func usage(w io.Writer) {
 	fmt.Fprintf(w, `npm-token %s — 检查并更新 ~/.npmrc 里的 registry token
 
 用法:
+  npm-token doctor [--project DIR] [--file PATH] [--json]  只读诊断私有依赖、glab 与 npmjs
+  npm-token login npmjs | login glab --host HOST           在终端交互登录
   npm-token --plugin-manifest  输出 Harness Terminal 插件清单（不读取配置）
   npm-token                       终端里打开 TUI；管道里输出检查结果
   npm-token tui [--file PATH]     强制打开 TUI
@@ -471,10 +487,19 @@ func runRotate(args []string, defaultIfDays int) int {
 	color := isTTY(os.Stdout)
 	var results []rotateJSON
 	code := 0
+	attempted, failed := false, false
+	defer func() {
+		if defaultIfDays > 0 && attempted {
+			recordRefresh(path, failed)
+		}
+	}()
 	for _, g := range groups {
 		rep := checkToken(g.Entries)
 		plan, err := buildRotationPlan(g.Entries, rep, expiresAt, days)
 		if err != nil {
+			if defaultIfDays > 0 && !dryRun && rep.Kind == "gitlab-pat" {
+				attempted, failed = true, true
+			}
 			if !sweep {
 				fmt.Fprintln(os.Stderr, err.Error())
 				return 2
@@ -516,6 +541,8 @@ func runRotate(args []string, defaultIfDays int) int {
 		}
 
 		out := performRotation(path, plan, noVerify)
+		attempted = true
+		failed = failed || out.Err != nil
 		if c := rotateExitCode(out); c > code {
 			code = c
 		}
@@ -659,6 +686,7 @@ func groupByToken(entries []authEntry) []tokenGroup {
 		if e.EnvName != "" {
 			key = "env:" + e.EnvName
 		}
+		key = strings.ToLower(e.Host) + "\x00" + key
 		if i, ok := index[key]; ok {
 			groups[i].Entries = append(groups[i].Entries, e)
 			continue
