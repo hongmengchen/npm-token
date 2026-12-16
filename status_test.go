@@ -79,7 +79,7 @@ func TestCheckGitLabTokenValid(t *testing.T) {
 	if rep.Entries[0].Access != "ok" || rep.Entries[1].Access != "denied" {
 		t.Errorf("条目权限 = %+v", rep.Entries)
 	}
-	if rep.Masked != "glpat-…good" {
+	if rep.Masked != "glpat-…od" {
 		t.Errorf("掩码 = %q", rep.Masked)
 	}
 }

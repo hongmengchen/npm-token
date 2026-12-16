@@ -3,7 +3,7 @@
   "id": "npm-token",
   "name": "npm Token",
   "description": "私有依赖诊断、GitLab 凭据轮换与 npm 登录",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "repository": "hongmengchen/npm-token",
   "runtime": "tui",
   "engines": {

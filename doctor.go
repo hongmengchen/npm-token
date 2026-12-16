@@ -352,7 +352,7 @@ func devLabel(status string) string {
 	return map[string]string{"ready": "正常", "unknown": "待核实", "blocked": "受阻"}[status]
 }
 func (a account) label() string {
-	label := map[string]string{"unknown": "无法验证", "unavailable": "CLI 不可用", "authenticated": "已登录", "unauthorized": "登录失效 · HTTP 401", "forbidden": "访问受限 · HTTP 403", "signed_out": "未登录", "check_failed": "检查失败", "unconfigured": "无登录记录"}[a.Status]
+	label := map[string]string{"unknown": "无法验证", "unavailable": "未找到 CLI", "timeout": "连接超时", "authenticated": "已登录", "unauthorized": "登录失效 · HTTP 401", "forbidden": "访问受限 · HTTP 403", "signed_out": "未登录", "check_failed": "检查失败", "unconfigured": "无登录记录"}[a.Status]
 	if a.User != "" {
 		label += " · " + a.User
 	}

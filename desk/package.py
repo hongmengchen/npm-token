@@ -10,6 +10,7 @@ with zipfile.ZipFile(dest) as archive:
     files = {name: archive.read(name) for name in archive.namelist()}
 manifest = json.loads(files["plugin.json"])
 assert manifest["id"] == "npm-token" and manifest["protocol"] == 1
+manifest["contributes"]["background"] = True
 manifest["contributes"]["events"] = ["assistant"]
 manifest["contributes"]["commands"].append("doctor")
 files["plugin.json"] = json.dumps(manifest, ensure_ascii=False, indent=2).encode()
