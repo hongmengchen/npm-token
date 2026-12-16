@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
+	"sort"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/spinner"
@@ -18,6 +21,8 @@ type tuiState int
 
 const (
 	tuiLoading tuiState = iota
+	tuiDoctor
+	tuiLoginConfirm
 	tuiList
 	tuiInput
 	tuiConfirm
@@ -34,6 +39,11 @@ type tokenItem struct {
 }
 
 type tuiModel struct {
+	accounts
+	diagnostic           []string
+	loginKind, loginHost string
+	loginFailed          bool
+
 	path   string
 	items  []tokenItem
 	config []configLine
@@ -78,6 +88,7 @@ type tuiModel struct {
 }
 
 type tuiLoadedMsg struct {
+	accounts
 	path   string
 	items  []tokenItem
 	config []configLine
@@ -110,6 +121,7 @@ func newTuiModel(path string) tuiModel {
 	ti := textinput.New()
 	ti.Placeholder = "粘贴新的 token"
 	ti.CharLimit = 512
+	ti.EchoMode = textinput.EchoPassword
 	ti.Width = 60
 
 	sp := spinner.New()
@@ -151,7 +163,9 @@ func (m tuiModel) maybeAutoRotate() (tea.Model, tea.Cmd) {
 		m.state = tuiWorking
 		m.workText = "自动换新 " + plan.Old.Masked + "…"
 		return m, tea.Batch(m.spin.Tick, func() tea.Msg {
-			return tuiRotateDoneMsg{out: performRotation(m.path, plan, false)}
+			out := performRotation(m.path, plan, false)
+			recordRefresh(m.path, out.Err != nil)
+			return tuiRotateDoneMsg{out: out}
 		})
 	}
 	return m, nil
@@ -172,11 +186,12 @@ func (m tuiModel) toggleAuto() (tea.Model, tea.Cmd) {
 		m.note = "自动换新已关闭"
 		return m, nil
 	}
-	if len(m.items) == 0 {
-		m.note = "没有可自动换新的 token"
+	candidates := privateOnly(m.items)
+	if len(candidates) == 0 {
+		m.note = "没有可自动换新的私有凭据"
 		return m, nil
 	}
-	if problems := checkRefreshable(m.items); len(problems) > 0 {
+	if problems := checkRefreshable(candidates); len(problems) > 0 {
 		pr := problems[0]
 		m.note = fmt.Sprintf("不能开启自动换新：%s %s", pr.Item.Rep.Masked, pr.Reason)
 		if len(problems) > 1 {
@@ -239,7 +254,11 @@ func selfUpdateCmd() tea.Cmd {
 func tuiLoadCmd(path string) tea.Cmd {
 	return func() tea.Msg {
 		items, config, err := loadTokenItems(path)
-		return tuiLoadedMsg{path: path, items: items, config: config, err: err}
+		if os.IsNotExist(err) {
+			err = nil
+		}
+		sort.SliceStable(items, func(i, j int) bool { return !public(items[i]) && public(items[j]) })
+		return tuiLoadedMsg{path: path, items: items, config: config, err: err, accounts: checkAccounts(path, items)}
 	}
 }
 
@@ -275,7 +294,18 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.spin, cmd = m.spin.Update(msg)
 		return m, cmd
 
+	case diagnosis:
+		m.state = tuiDoctor
+		m.configScroll = 0
+		m.diagnostic = strings.Split(msg.text(), "\n")
+		return m, nil
+	case loginResult:
+		m.state = tuiLoading
+		m.loginFailed = msg.err != nil
+		m.workText = ""
+		return m, tea.Batch(m.spin.Tick, tuiLoadCmd(m.path))
 	case tuiLoadedMsg:
+		m.accounts = msg.accounts
 		m.path = msg.path
 		m.items = msg.items
 		m.config = msg.config
@@ -285,6 +315,10 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.note = msg.err.Error()
 		} else {
 			m.note = ""
+		}
+		if m.loginFailed {
+			m.note = "登录取消或失败，已重新检查"
+			m.loginFailed = false
 		}
 		return m.maybeAutoRotate()
 
@@ -339,6 +373,36 @@ func (m tuiModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m tuiModel) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.state {
 	case tuiLoading, tuiWorking:
+		if k.String() == "esc" || k.String() == "q" {
+			if m.state == tuiLoading {
+				return m, tea.Quit
+			}
+		}
+		return m, nil
+	case tuiLoginConfirm:
+		if k.String() == "enter" {
+			cmd, err := official(context.Background(), m.loginKind, m.loginHost, m.path, true)
+			if err != nil {
+				m.state = tuiList
+				m.note = "未找到官方 CLI 或主机名无效"
+				return m, nil
+			}
+			m.state = tuiWorking
+			return m, tea.ExecProcess(cmd, func(e error) tea.Msg { return loginResult{e} })
+		}
+		m.state = tuiList
+		return m, nil
+	case tuiDoctor:
+		switch k.String() {
+		case "down", "j":
+			m.configScroll++
+		case "up", "k":
+			m.configScroll--
+		default:
+			m.state = tuiList
+			m.configScroll = 0
+		}
+		m.configScroll = max(0, min(m.configScroll, len(m.diagnostic)-m.configPageSize()))
 		return m, nil
 
 	case tuiList:
@@ -348,11 +412,35 @@ func (m tuiModel) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 				m.cursor--
 			}
 		case "down", "j":
-			if m.cursor < len(m.items)-1 {
+			if m.cursor < m.rows()-1 {
 				m.cursor++
 			}
-		case "enter":
-			if len(m.items) > 0 {
+		case "d", "D":
+			m.state = tuiWorking
+			m.workText = "诊断当前项目依赖…"
+			return m, tea.Batch(m.spin.Tick, func() tea.Msg { return diagnose(m.path, ".", false) })
+		case "enter", "l", "L", "m":
+			if k.String() != "m" && (m.cursor >= len(m.items) || public(m.items[m.cursor]) || k.String() != "enter") {
+				m.loginKind, m.loginHost = "npmjs", "registry.npmjs.org"
+				if m.cursor < len(m.items) && !public(m.items[m.cursor]) {
+					if m.items[m.cursor].Rep.Kind != "gitlab-pat" {
+						m.note = "请选择 npm 或 GitLab 账号"
+						return m, nil
+					}
+					m.loginKind = "glab"
+					m.loginHost = m.items[m.cursor].Entries[0].Host
+				} else if n := m.cursor - len(m.items); n >= 0 && n < len(m.Glab) {
+					m.loginKind = "glab"
+					m.loginHost = m.Glab[n].Host
+					if m.loginHost == "" {
+						m.note = "请选择私有凭据或使用 login glab --host 指定实例"
+						return m, nil
+					}
+				}
+				m.state = tuiLoginConfirm
+				return m, nil
+			}
+			if m.cursor < len(m.items) {
 				m.selected = m.items[m.cursor]
 				m.input.SetValue("")
 				m.input.Focus()
@@ -364,7 +452,7 @@ func (m tuiModel) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.configScroll = 0
 			m.state = tuiConfig
 		case "R":
-			if len(m.items) > 0 {
+			if m.cursor < len(m.items) {
 				it := m.items[m.cursor]
 				plan, err := buildRotationPlan(it.Entries, it.Rep, "", 0)
 				if err != nil {
@@ -545,8 +633,8 @@ func applyToken(path string, item tokenItem, token string) tuiApplyDoneMsg {
 }
 
 func (m *tuiModel) clampCursor() {
-	if m.cursor >= len(m.items) {
-		m.cursor = len(m.items) - 1
+	if m.cursor >= m.rows() {
+		m.cursor = m.rows() - 1
 	}
 	if m.cursor < 0 {
 		m.cursor = 0
@@ -583,6 +671,18 @@ func (m *tuiModel) clampConfigScroll(page int) {
 func (m tuiModel) View() string {
 	var body string
 	switch m.state {
+	case tuiLoginConfirm:
+		prompt := "通过 glab 登录 " + m.loginHost + "，由 glab 保存登录状态。"
+		if m.loginKind == "npmjs" {
+			prompt = "通过 npm login 更新 " + displayPath(m.path) + " 的 npmjs 登录。"
+		}
+		body = styles.Title.Render("确认官方登录") + "\n\n  " + prompt + "\n\n" + tuiHints("Enter", "继续", "Esc", "取消")
+	case tuiDoctor:
+		body = styles.Title.Render("当前项目诊断") + "\n\n"
+		for _, row := range m.diagnostic[m.configScroll:min(len(m.diagnostic), m.configScroll+m.configPageSize())] {
+			body += "  " + theme.Truncate(row, m.contentWidth()) + "\n"
+		}
+		body += "\n" + tuiHints("↑↓", "滚动", "Esc", "返回")
 	case tuiLoading:
 		body = m.viewLoading()
 	case tuiList:
@@ -607,7 +707,7 @@ func (m tuiModel) View() string {
 
 func (m tuiModel) viewLoading() string {
 	return styles.Title.Render("npm-token") + styles.Dim.Render("  v"+version+"  检查中") + "\n\n" +
-		"  " + m.spin.View() + "  " + styles.Dim.Render("正在问 registry 这些 token 的状态…")
+		"  " + m.spin.View() + "  " + styles.Dim.Render("正在检查私有源、glab 和 npm 官方账号…")
 }
 
 func (m tuiModel) viewList() string {
@@ -617,20 +717,59 @@ func (m tuiModel) viewList() string {
 
 	b.WriteString("\n")
 
+	summary := summarize(m.items)
+	headline := devLabel(summary.Development)
+	if summary.Private.Entries == 0 {
+		headline = "未配置私有凭据"
+	}
+	b.WriteString(styles.Title.Render("开发认证  ·  "+headline) + "\n")
+	rows := []string{}
 	for i, it := range m.items {
-		b.WriteString(m.renderCard(it, i == m.cursor))
-		b.WriteString("\n")
+		rows = append(rows, m.renderCard(it, i == m.cursor))
 	}
-	if len(m.items) == 0 {
-		b.WriteString("  " + styles.Warn.Render("没有可用的 token 条目") + "\n")
+	add := func(title string, a account) {
+		style := styles.CardOff
+		if len(rows) == m.cursor {
+			style = styles.CardOn
+		}
+		rows = append(rows, style.Render(theme.Truncate(title+"   "+a.label(), m.contentWidth())))
 	}
-
+	for _, a := range m.Glab {
+		add("glab · "+a.Host, a)
+	}
+	if !m.hasPublic() {
+		add("npmjs（可选）", m.NPM)
+	}
+	// Keep the selected row visible even in a compact embedded terminal.
+	start, end := max(0, m.cursor), min(len(rows), m.cursor+1)
+	height := max(3, m.height-11)
+	if start < len(rows) {
+		height -= lipgloss.Height(rows[start])
+	}
+	for start > 0 && height >= lipgloss.Height(rows[start-1]) {
+		start--
+		height -= lipgloss.Height(rows[start])
+	}
+	for end < len(rows) && height >= lipgloss.Height(rows[end]) {
+		height -= lipgloss.Height(rows[end])
+		end++
+	}
+	b.WriteString(strings.Join(rows[start:end], "\n") + "\n")
+	if start > 0 || end < len(rows) {
+		b.WriteString(styles.Dim.Render(fmt.Sprintf("  %d / %d", m.cursor+1, len(rows))) + "\n")
+	}
 	if m.note != "" {
 		b.WriteString("\n  " + styles.Accent.Render(m.note) + "\n")
 	}
 
 	b.WriteString("\n")
-	hints := []string{"↑↓", "选择", "enter", "换 token", "R", "现在换新", "e", "看条目", "r", "检查"}
+	hints := []string{"↑↓", "选择", "Enter", "操作", "L", "登录", "D", "诊断", "r", "检查", "e", "条目"}
+	if m.cursor < len(m.items) {
+		hints = append(hints, "m", "替换")
+		if m.items[m.cursor].Rep.Kind == "gitlab-pat" {
+			hints = append(hints, "R", "换新")
+		}
+	}
 	if !inDesk() {
 		hints = append(hints, "a", "自动开关")
 	}
@@ -640,7 +779,7 @@ func (m tuiModel) viewList() string {
 	hints = append(hints, "q", exitHint())
 	b.WriteString(tuiHints(hints...))
 	return brandHeader(m.width, m.height-lipgloss.Height(b.String())-5,
-		styles.Title.Render("npm-token")+styles.Dim.Render("  v"+version+"  .npmrc 里的 registry token"),
+		styles.Title.Render("npm-token")+styles.Dim.Render("  v"+version+"  开发环境"),
 		stats+m.autoStatus()+m.updateStatus(),
 	) + b.String()
 }
@@ -685,6 +824,13 @@ func (m tuiModel) renderCard(it tokenItem, selected bool) string {
 	w := m.contentWidth()
 	label, style := tuiStatus(it.Rep)
 
+	if public(it) {
+		style := styles.CardOff
+		if selected {
+			style = styles.CardOn
+		}
+		return style.Render(theme.Truncate("npmjs · 官方登录（可选）   "+m.NPM.label(), w) + "\n" + styles.Dim.Render(theme.Truncate(it.Rep.Masked+"  "+label+" · 不影响 OIDC 发布", w)))
+	}
 	head := styles.Text.Render(it.Rep.Masked) + "   " + styles.Dim.Render(kindLabel(it.Rep.Kind)) + "   " + style.Render(label)
 
 	meta := append([]string{}, it.Rep.Hosts...)
@@ -695,7 +841,11 @@ func (m tuiModel) renderCard(it tokenItem, selected bool) string {
 	if line := expiryLine(it.Rep); line != "" {
 		last = append(last, line)
 	}
-	last = append(last, entrySummary(it.Rep))
+	if it.Rep.Error != "" {
+		last = []string{"按 r 重试，按 D 检查项目路由和权限"}
+	} else {
+		last = append(last, entrySummary(it.Rep))
+	}
 
 	body := head + "\n" + metaLine + "\n" + styles.Dim.Render(theme.Truncate(strings.Join(last, " · "), w))
 	if selected {
@@ -982,6 +1132,14 @@ func tuiHints(pairs ...string) string {
 
 func tuiStatus(r tokenReport) (string, lipgloss.Style) {
 	switch {
+	case r.HTTP == 401:
+		return "认证失败 · HTTP 401", styles.Bad
+	case r.HTTP == 403:
+		return "权限受限 · HTTP 403", styles.Warn
+	case r.HTTP >= 400:
+		return fmt.Sprintf("待核实 · HTTP %d", r.HTTP), styles.Warn
+	case r.Valid == nil && r.HTTP == 0 && r.Error != "":
+		return "网络或响应异常", styles.Warn
 	case r.Revoked:
 		return "✗ 已撤销", styles.Bad
 	case r.Expired:
@@ -1019,4 +1177,22 @@ func entrySummary(r tokenReport) string {
 	default:
 		return fmt.Sprintf("%d 个条目全部可访问", ok)
 	}
+}
+
+type loginResult struct{ err error }
+
+func (m tuiModel) hasPublic() bool {
+	for _, it := range m.items {
+		if public(it) {
+			return true
+		}
+	}
+	return false
+}
+func (m tuiModel) rows() int {
+	n := len(m.items) + len(m.Glab)
+	if !m.hasPublic() {
+		n++
+	}
+	return n
 }

@@ -13,22 +13,23 @@
 [![Release](https://img.shields.io/github/v/release/hongmengchen/npm-token)](https://github.com/hongmengchen/npm-token/releases)
 [![License](https://img.shields.io/github/license/hongmengchen/npm-token)](LICENSE)
 
-检查并更新 `~/.npmrc` 里 registry 认证 token 的小工具：**还有效吗、什么时候到期、哪些条目真的能用、怎么换**。
+## 开发认证
 
+按 ↑↓ 选择条目。私有凭据按 Enter 或 m 替换，R 轮换，e 查看配置。glab、npm 官方账号按 Enter 或 L 确认后交给官方 CLI 登录，退出后自动检查。npm 官方会话失效不影响独立的 CI OIDC 发布。工具不复制 glab 凭据，不切换整份配置。
+
+```sh
+npm-token doctor --project . --json
+npm-token login npmjs
+npm-token login glab --host git.example.com
 ```
-$ npm-token
-┌───┐  npm-token  v0.7.0  .npmrc 里的 registry token
-│ N │  ~/.npmrc · 1 个 token · 3 条配置  ·  已是最新
-└───┘
 
-│ glpat-…coco   GitLab PAT   ✓ 有效
-│ git.example.com · 名称「ci」 · scopes: api · 最近使用 2026-11-18 14:56
-│ 2027-03-31 到期（剩 133 天） · 6 个条目全部可访问
+TUI 按 D 检查启动目录。Agent 首选 doctor。退出码 0 表示检查范围内未发现阻碍，1 表示已发现认证、路由或访问问题，2 表示结果不确定或用法有误。JSON 的 development 为 ready、blocked 或 unknown，privateRegistry 汇总条目和最近到期天数。glab 与 npmjs 独立展示，缺少 CLI 时仍可诊断。输出不含令牌或账号名，路由和问题可能含主机及包名。
 
-  ↑↓ 选择  ·  enter 换 token  ·  R 现在换新  ·  a 自动开关  ·  e 看条目  ·  r 检查  ·  q 退出
-```
+诊断合并用户和指定目录的 .npmrc，考虑默认 registry 环境变量。仅验证 package.json 中直接声明的普通依赖、开发依赖和可选依赖，最多 12 个私有包。只对用户已登记的 HTTPS 源按路径选择凭据，不跟随重定向，不使用项目凭据，不执行安装或脚本。遇到项目认证覆盖或未登记私有源会提示待核实。不会遍历工作区、解析锁文件或验证具体版本的 tarball。没有 package.json 时仅检查配置。check 仍检查所有令牌，保持原有用途。
 
 ## Harness Desk 插件
+
+HD 1.6+ 启用桌面助手后，每次重启 HD 请打开一次插件。插件启动后检查用户配置中的 GitLab PAT，每 6 小时及配置变化后复查，剩余 14、7、1 天分级提醒。切换工具或进入托盘后继续检查，停用插件或退出 HD 即停止。提醒仅传递固定状态，不包含主机、令牌或项目名。自动换新失败时，独立工具在配置目录记录一个空标记，有效 24 小时，成功换新后清除。点击提醒可回到插件页。默认隐藏详情时只能看到提醒类别。
 
 [Harness Desk](https://github.com/hongmengchen/harness-desk) v1.2.1 及以上的 Windows x64 版支持这个可选插件。准备好 Node.js 24，在「插件 → 发现」中找到 **npm Token** 并安装。点击侧栏的「npm」，再点击右上角的「在终端打开」。在工具主界面按 Esc 退出。
 
@@ -37,9 +38,10 @@ hd discover
 hd install npm-token --yes
 hd run npm-token --tui
 hd run npm-token --json -- --version
+hd run npm-token --project "C:\\work\\app" --json -- doctor
 ```
 
-HD 插件包与独立版复用同一份 Windows 可执行文件。校验程序和查看使用说明不读取凭据。使用当前用户的 ~/.npmrc。不会切换项目的 registry。打开终端会检查配置中的 registry 凭据。在终端中确认的修改会影响共用配置。HD 入口不执行自动换新，由插件中心管理版本。卸载插件保留用户配置。请勿在参数中传递凭据。
+HD 插件包与独立版复用同一份 Windows 可执行文件。使用当前用户的 ~/.npmrc。不会切换项目的 registry。打开终端会检查配置中的 registry 凭据。在终端中确认的修改会影响共用配置。HD 入口不执行自动换新，由插件中心管理版本。卸载插件保留用户配置。请勿在参数中传递凭据。
 
 ## Harness Terminal 插件
 
@@ -107,7 +109,7 @@ Windows 上 TUI 建议用 Windows Terminal；老式控制台对 Bubble Tea 的�
 | `glab` | 有自己的登录态，不读 `.npmrc` 里的 token |
 
 所以这里直接问各家自己的 API：GitLab PAT 用 `GET /api/v4/personal_access_tokens/self`，
-JWT 本地解 `exp`，npmjs 的 token 才走 `/-/whoami`。不依赖 `npm`，也不需要登录。
+JWT 本地解 `exp`。基础凭据检查使用 `/-/whoami` 或 GitLab API；官方账号状态及登录需要 npm 或 glab。
 
 ## 用法
 
@@ -126,7 +128,7 @@ npm-token  v0.7.0  .npmrc 里的 registry token
 
 在 TUI 里：`↑↓` 选一组 token → `enter` → 粘贴新值（`ctrl+y` 读剪贴板）→ 确认 → 自动备份、写入、联网复验；新值被拒会当场还原，列表跟着刷新。
 按 `R` 走另一条路：让 GitLab 自己换一个新 token，先出确认页，回车才动手。
-按 `a` 开关自动换新：开启前先逐组确认这些 token 真能自我轮换，有一组不行就说明原因、不开；开启后每次启动 TUI，若有 token 已进阈值就直接换（只换一组，不弹确认页）。标题行显示「自动换新开（≤30 天）」或「自动换新关」。
+按 `a` 开关自动换新：开启前跳过 npm 官方账号，逐组确认私有 token 真能自我轮换，有一组不行就说明原因、不开；开启后每次启动 TUI，若有 token 已进阈值就直接换（只换一组，不弹确认页）。标题行显示「自动换新开（≤30 天）」或「自动换新关」。
 按 `e` 看 `.npmrc` 的全部 `key=value` 条目（带行号、可翻页，敏感值已打码）。
 
 标题栏始终显示当前版本，启动时会顺手查一下 GitHub 最新版。有新版本时状态行变成 `最新 0.4.1，按 U 升级`，按 `U` 就在界面里下载、校验 SHA-256 并原子替换自身，完成后提示重开生效——不用退出再去敲 `npm-token upgrade`。
@@ -230,7 +232,7 @@ npm-token auto off             # 关闭（阈值和文件保留，下次 on 不�
   - Linux：`~/.config/npm-token/config.json`
   - Windows：`%AppData%\npm-token\config.json`
 
-`auto` 只管 GitLab PAT：npmjs 的 token 换不了（要交互式 2FA），JWT 由签发方续期，这两类永远开不了自动换新，`auto on` 会直说原因。
+`auto` 只管 GitLab PAT：npmjs 的 token 换不了（要交互式 2FA），JWT 由签发方续期，开启时会跳过 npm 官方账号，其他不符合条件的私有凭据会提示原因。
 
 ### 看 `.npmrc` 里的其它条目
 

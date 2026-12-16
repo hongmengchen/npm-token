@@ -28,6 +28,7 @@ type entryReport struct {
 }
 
 type tokenReport struct {
+	HTTP      int           `json:"httpStatus,omitempty"`
 	Value     string        `json:"-"`
 	Masked    string        `json:"token"`
 	Kind      string        `json:"kind"` // gitlab-pat / jwt / npm / unknown
@@ -68,6 +69,10 @@ func checkToken(entries []authEntry) tokenReport {
 		rep.Entries = append(rep.Entries, entryReport{File: e.File, Registry: e.Registry(), ProjectID: e.ProjectID})
 	}
 	first.Value = value // 下面按真实 token 判断类型
+	if !safeHost.MatchString(first.Host) {
+		rep.Error = "registry 主机无效"
+		return rep
+	}
 	if first.Value == "" {
 		rep.Kind = "unknown"
 		rep.Valid = boolPtr(false)
@@ -91,20 +96,26 @@ func checkToken(entries []authEntry) tokenReport {
 	}
 
 	// 逐条目看能不能访问（GitLab 项目注册表能问出权限，其它 registry 靠 whoami 已覆盖）
-	projCache := map[string]bool{}
+	projCache := map[string]int{}
 	for i, e := range rep.Entries {
 		switch {
-		case e.ProjectID != "" && rep.Kind == "gitlab-pat":
-			ok, known := projCache[e.ProjectID]
+		case e.ProjectID != "" && rep.Kind == "gitlab-pat" && rep.HTTP != 401:
+			code, known := projCache[e.ProjectID]
 			if !known {
-				ok = gitlabProjectAccess(first.Host, e.ProjectID, first.Value)
-				projCache[e.ProjectID] = ok
+				code = gitlabProjectAccess(first.Host, e.ProjectID, first.Value)
+				projCache[e.ProjectID] = code
 			}
-			rep.Entries[i].Access = verdict(ok)
-			if ok {
-				rep.Entries[i].Note = "项目 #" + e.ProjectID
-			} else {
-				rep.Entries[i].Note = "项目 #" + e.ProjectID + " 不可访问（不存在或该 token 无权限）"
+			entry := &rep.Entries[i]
+			entry.Note = "项目 #" + e.ProjectID
+			switch code {
+			case 200:
+				entry.Access = "ok"
+			case 401, 403, 404:
+				entry.Access = "denied"
+				entry.Note += fmt.Sprintf(" · HTTP %d", code)
+			default:
+				entry.Access = "unknown"
+				entry.Note += " · 无法验证"
 			}
 		case rep.Valid != nil && *rep.Valid:
 			rep.Entries[i].Access = "ok"
@@ -133,13 +144,6 @@ func decodeBasicAuth(v string) string {
 	return ""
 }
 
-func verdict(ok bool) string {
-	if ok {
-		return "ok"
-	}
-	return "denied"
-}
-
 func envHint(name string) string {
 	if name == "" {
 		return ""
@@ -155,6 +159,7 @@ func checkGitLabToken(rep *tokenReport, host, token string) {
 		rep.Error = "连不上 " + host + ": " + firstLine(err.Error())
 		return
 	}
+	rep.HTTP = code
 	switch code {
 	case http.StatusOK:
 		var info struct {
@@ -189,9 +194,11 @@ func checkGitLabToken(rep *tokenReport, host, token string) {
 		}
 		rep.ExpiresAt = *info.ExpiresAt
 		checkExpiry(rep, *info.ExpiresAt)
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized:
 		rep.Valid = boolPtr(false)
-		rep.Error = "GitLab 不认这个 token（" + codeText(code) + "），可能已过期、被撤销或复制不全"
+		rep.Error = "认证失败（HTTP 401），凭据可能过期或已撤销"
+	case http.StatusForbidden:
+		rep.Error = "访问受限（HTTP 403），请核对权限和访问策略"
 	default:
 		rep.Error = "GitLab 返回 " + codeText(code) + "，没法判断 token 状态"
 	}
@@ -237,19 +244,25 @@ func checkWhoami(rep *tokenReport, registry string) {
 		rep.Error = "连不上 " + registry + ": " + firstLine(err.Error())
 		return
 	}
+	rep.HTTP = code
 	switch code {
 	case http.StatusOK:
 		var who struct {
 			Username string `json:"username"`
 		}
-		_ = json.Unmarshal(body, &who)
+		if json.Unmarshal(body, &who) != nil || who.Username == "" {
+			rep.Error = "registry 未返回有效身份"
+			return
+		}
 		rep.Valid = boolPtr(true)
 		if who.Username != "" {
 			rep.Details = append(rep.Details, "登录名 "+who.Username)
 		}
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized:
 		rep.Valid = boolPtr(false)
-		rep.Error = "registry 拒绝了这个 token（" + codeText(code) + "）"
+		rep.Error = "认证失败（HTTP 401），凭据可能过期或已撤销"
+	case http.StatusForbidden:
+		rep.Error = "访问受限（HTTP 403），请核对权限和访问策略"
 	case http.StatusMovedPermanently, http.StatusFound, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
 		rep.Details = append(rep.Details, "registry 没有 /-/whoami，只能靠实际安装/发布验证")
 	case http.StatusNotFound:
@@ -260,10 +273,13 @@ func checkWhoami(rep *tokenReport, registry string) {
 }
 
 // gitlabProjectAccess 看这个 token 能不能读到该 GitLab 项目
-func gitlabProjectAccess(host, id, token string) bool {
+func gitlabProjectAccess(host, id, token string) int {
 	url := gitlabAPIBase(host) + "/projects/" + id
 	_, code, err := httpJSON("GET", url, "PRIVATE-TOKEN", token, nil)
-	return err == nil && code == http.StatusOK
+	if err != nil {
+		return 0
+	}
+	return code
 }
 
 func httpJSON(method, url, header, value string, payload []byte) (body []byte, code int, err error) {
@@ -281,7 +297,7 @@ func httpJSON(method, url, header, value string, payload []byte) (body []byte, c
 	if payload != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	client := &http.Client{Timeout: httpTimeout}
+	client := &http.Client{Timeout: httpTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, 0, err
@@ -292,12 +308,12 @@ func httpJSON(method, url, header, value string, payload []byte) (body []byte, c
 }
 
 func checkExpiry(rep *tokenReport, date string) {
-	exp, err := time.Parse("2006-01-02", date)
-	if err != nil {
+	days, ok := daysLeft(date)
+	if !ok {
 		rep.Error = "到期日看不懂: " + date
 		return
 	}
-	days := int(time.Until(exp.Add(24*time.Hour)).Hours() / 24)
+
 	switch {
 	case days < 0:
 		rep.Valid = boolPtr(false)
