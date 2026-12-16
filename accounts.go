@@ -31,6 +31,35 @@ type accounts struct {
 	NPM  account   `json:"npmjs"`
 }
 
+// GUI processes can inherit the PATH from before the per-user installer ran.
+// Never resolve a CLI relative to the active project.
+func glabExecutable() (string, error) {
+	name := "glab"
+	if runtime.GOOS == "windows" {
+		name = "glab.exe"
+	}
+	exe, err := exec.LookPath(name)
+	if err == nil && filepath.IsAbs(exe) {
+		return exe, nil
+	}
+	if runtime.GOOS == "windows" {
+		local := os.Getenv("LOCALAPPDATA")
+		for _, candidate := range []string{
+			filepath.Join(local, "Programs", "glab", "glab.exe"),
+			filepath.Join(local, "Microsoft", "WinGet", "Links", "glab.exe"),
+			filepath.Join(os.Getenv("ProgramFiles"), "glab", "glab.exe"),
+			filepath.Join(os.Getenv("ProgramFiles(x86)"), "glab", "glab.exe"),
+		} {
+			if filepath.IsAbs(candidate) {
+				if info, e := os.Stat(candidate); e == nil && info.Mode().IsRegular() {
+					return candidate, nil
+				}
+			}
+		}
+	}
+	return "", exec.ErrNotFound
+}
+
 func public(it tokenItem) bool {
 	return len(it.Entries) > 0 && strings.EqualFold(it.Entries[0].Host, "registry.npmjs.org")
 }
@@ -44,13 +73,17 @@ func official(ctx context.Context, kind, host, file string, login bool) (*exec.C
 	var cmd *exec.Cmd
 	switch kind {
 	case "glab":
+		exe, e := glabExecutable()
+		if e != nil {
+			return nil, e
+		}
 		if login {
 			if !safeHost.MatchString(host) {
 				return nil, errors.New("请指定有效的 GitLab 主机")
 			}
-			cmd = exec.CommandContext(ctx, "glab", "auth", "login", "--hostname", host)
+			cmd = exec.CommandContext(ctx, exe, "auth", "login", "--hostname", host)
 		} else {
-			cmd = exec.CommandContext(ctx, "glab", "auth", "status", "--all", "--output", "json")
+			cmd = exec.CommandContext(ctx, exe, "auth", "status", "--all", "--output", "json")
 		}
 	case "npmjs":
 		action := "whoami"
@@ -118,6 +151,9 @@ func glabRows(out []byte) []account {
 			a.Status = "authenticated"
 		case "failed", "failure", "error":
 			a.Status = "check_failed"
+			if r.Source == "none" {
+				a.Status = "signed_out"
+			}
 		}
 		if safeUser.MatchString(r.User) {
 			a.User = r.User
@@ -143,10 +179,16 @@ func checkAccounts(file string, items []tokenItem) accounts {
 			gl <- []account{{Status: "unavailable"}}
 			return
 		}
-		out, _ := cmd.Output()
+		out, runErr := cmd.Output()
 		rows := glabRows(out)
 		if len(rows) == 0 {
-			rows = []account{{Status: "unknown"}}
+			status := "unknown"
+			if ctx.Err() != nil {
+				status = "timeout"
+			} else if runErr != nil {
+				status = "check_failed"
+			}
+			rows = []account{{Status: status}}
 		}
 		gl <- rows
 	}()
@@ -174,23 +216,42 @@ func checkAccounts(file string, items []tokenItem) accounts {
 			}
 		}
 	}
-	rows := <-gl
+	return accounts{projectHosts(<-gl, items), a}
+}
+
+// Keep a successful host even if another host made glab exit non-zero.
+func projectHosts(rows []account, items []tokenItem) []account {
+	var result []account
+	used := map[string]bool{}
 	for _, it := range items {
-		if it.Rep.Kind != "gitlab-pat" {
+		if it.Rep.Kind != "gitlab-pat" || len(it.Entries) == 0 {
 			continue
 		}
 		host := it.Entries[0].Host
-		found := false
-		for _, r := range rows {
-			if strings.EqualFold(host, r.Host) {
-				found = true
+		key := strings.ToLower(host)
+		if !safeHost.MatchString(host) || used[key] {
+			continue
+		}
+		entry := account{Host: host, Status: "unconfigured"}
+		for _, row := range rows {
+			if strings.EqualFold(host, row.Host) {
+				entry = row
+				break
+			}
+			if row.Host == "" {
+				entry.Status = row.Status
 			}
 		}
-		if !found && safeHost.MatchString(host) && len(rows) > 0 && rows[0].Host != "" {
-			rows = append(rows, account{Host: host, Status: "unconfigured"})
-		}
+		result = append(result, entry)
+		used[key] = true
 	}
-	return accounts{rows, a}
+	for _, row := range rows {
+		if row.Host == "" && len(result) > 0 || used[strings.ToLower(row.Host)] {
+			continue
+		}
+		result = append(result, row)
+	}
+	return result
 }
 
 func runLogin(args []string) int {

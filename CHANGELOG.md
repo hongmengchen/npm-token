@@ -2,6 +2,10 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/npm-token/releases)。
 
+## [0.9.1] - 2026-12-16
+
+- 开发认证首页支持双栏。左侧选择凭据和账号，右侧查看关联配置行、项目、有效期和权限。窄终端上下排列，左右键滚动详情。 详见[版本说明](releases/v0.9.1.md)。
+
 ## [0.9.0] - 2026-12-16
 
 - 开发认证首页、官方 CLI 登录、项目级 doctor 和 HD 桌面助手提醒。详见[版本说明](releases/v0.9.0.md)。

@@ -348,12 +348,21 @@ func maskToken(t string) string {
 		return "(空)"
 	}
 	for _, prefix := range []string{"glpat-", "npm_", "ghp_", "gho_", "gldt-"} {
-		if strings.HasPrefix(t, prefix) && len(t) > len(prefix)+8 {
+		if strings.HasPrefix(t, prefix) && len(t) > len(prefix)+2 && len(t) <= len(prefix)+4 {
+			return prefix + "…" + t[len(t)-2:]
+		}
+		if strings.HasPrefix(t, prefix) && len(t) > len(prefix)+4 {
 			return prefix + "…" + t[len(t)-4:]
 		}
 	}
+	if len(t) < 3 {
+		return "****"
+	}
 	if len(t) <= 8 {
 		return t[:2] + "****"
+	}
+	if len(t) <= 10 {
+		return t[:2] + "…" + t[len(t)-2:]
 	}
 	return t[:6] + "…" + t[len(t)-4:]
 }
