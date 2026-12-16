@@ -610,34 +610,11 @@ func (m tuiModel) viewLoading() string {
 		"  " + m.spin.View() + "  " + styles.Dim.Render("正在问 registry 这些 token 的状态…")
 }
 
-// logoLines 是终端里的招牌，和 docs/logo.svg 同一套几何：方框里一个 N（npm）
-var logoLines = []string{
-	"┌───┐",
-	"│ N │",
-	"└───┘",
-}
-
-// withLogo 把 logo 摆在左边，右边逐行接上文字
-func (m tuiModel) withLogo(lines ...string) string {
-	var b strings.Builder
-	for i, l := range logoLines {
-		b.WriteString(styles.Accent.Render(l))
-		if i < len(lines) && lines[i] != "" {
-			b.WriteString("  " + lines[i])
-		}
-		b.WriteString("\n")
-	}
-	return b.String()
-}
-
 func (m tuiModel) viewList() string {
 	var b strings.Builder
 
 	stats := styles.Dim.Render(fmt.Sprintf("%s · %d 个 token · %d 条配置", displayPath(m.path), len(m.items), len(m.config)))
-	b.WriteString(m.withLogo(
-		styles.Title.Render("npm-token")+styles.Dim.Render("  v"+version+"  .npmrc 里的 registry token"),
-		stats+m.autoStatus()+m.updateStatus(),
-	))
+
 	b.WriteString("\n")
 
 	for i, it := range m.items {
@@ -662,7 +639,10 @@ func (m tuiModel) viewList() string {
 	}
 	hints = append(hints, "q", exitHint())
 	b.WriteString(tuiHints(hints...))
-	return b.String()
+	return brandHeader(m.width, m.height-lipgloss.Height(b.String())-5,
+		styles.Title.Render("npm-token")+styles.Dim.Render("  v"+version+"  .npmrc 里的 registry token"),
+		stats+m.autoStatus()+m.updateStatus(),
+	) + b.String()
 }
 
 // autoStatus 在标题行里显示自动换新开关的状态

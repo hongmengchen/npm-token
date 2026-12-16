@@ -1,7 +1,13 @@
-# npm-token
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/horizontal-dark.png">
+    <img src="docs/brand/horizontal.png" width="284" alt="npm Token">
+  </picture>
+</h1>
 
-<p align="center"><img src="docs/logo.svg" width="96" height="96" alt="npm-token 标志"></p>
-<p align="center">方框是 `.npmrc`，里面那颗小方块是它守着的 token。</p>
+<p align="center">检查和更新 .npmrc 中的 registry 凭据。</p>
+
+[标识与下载](docs/brand/README.md) · [更新记录](CHANGELOG.md) · [Harness Terminal](https://github.com/hongmengchen/harness-terminal) · [Harness Desk](https://github.com/hongmengchen/harness-desk)
 
 [![CI](https://github.com/hongmengchen/npm-token/actions/workflows/ci.yml/badge.svg)](https://github.com/hongmengchen/npm-token/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hongmengchen/npm-token)](https://github.com/hongmengchen/npm-token/releases)
@@ -24,7 +30,7 @@ $ npm-token
 
 ## Harness Desk 插件
 
-[Harness Desk](https://github.com/hongmengchen/harness-desk) v1.2.1 及以上的 Windows x64 版支持这个可选插件。准备好 Node.js 24，在「插件 → 发现」搜索 **npm Token** 并安装。点击侧栏的「npm」，再点击右上角的「在终端打开」。在工具主界面按 Esc 退出。
+[Harness Desk](https://github.com/hongmengchen/harness-desk) v1.2.1 及以上的 Windows x64 版支持这个可选插件。准备好 Node.js 24，在「插件 → 发现」中找到 **npm Token** 并安装。点击侧栏的「npm」，再点击右上角的「在终端打开」。在工具主界面按 Esc 退出。
 
 ```powershell
 hd discover
