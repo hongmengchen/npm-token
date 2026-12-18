@@ -2,6 +2,10 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/npm-token/releases)。
 
+## [0.9.3] - 2026-12-18
+
+- 通过 npm 分发多平台程序和自更新，GitHub Release 保留 Harness Desk 插件包。
+
 ## [0.9.2] - 2026-12-18
 
 - 新增 npm 分发渠道，保留原有二进制和 HD 插件发布。

@@ -75,8 +75,7 @@ Windows（PowerShell）：
 irm https://raw.githubusercontent.com/hongmengchen/npm-token/main/install.ps1 | iex
 ```
 
-Windows 的 Git Bash / MSYS 里也能直接用上面的 `install.sh`（会装成 `npm-token.exe`）；
-想在 PowerShell / CMD 里也能用，优先选 `install.ps1`。
+安装脚本需要 Node.js 和 npm，实际通过 npm 安装命令。
 
 其它方式：
 
@@ -84,9 +83,9 @@ Windows 的 Git Bash / MSYS 里也能直接用上面的 `install.sh`（会装成
 go install github.com/hongmengchen/npm-token@latest
 ```
 
-或者从 [Releases](https://github.com/hongmengchen/npm-token/releases/latest) 直接下二进制。
+也可以直接运行 `npm install -g @hongmengchen/npm-token`。
 
-支持 macOS、Linux、Windows 的 amd64 / arm64（共 6 个单文件二进制，无运行时依赖）。安装脚本会校验 SHA-256；默认装到 `~/.local/bin`（root 下是 `/usr/local/bin`），Windows 装到 `%USERPROFILE%\.local\bin`（Git Bash 里就是 `~/.local/bin`），和其他 hmck 管理的工具同一个目录，并加入用户 PATH。
+支持 macOS、Linux、Windows 的 amd64 / arm64。npm 负责校验包完整性并管理命令入口；独立二进制运行时不需要 Node。
 
 指定版本或目录：
 
@@ -135,7 +134,7 @@ npm-token  v0.7.0  .npmrc 里的 registry token
 按 `a` 开关自动换新：开启前跳过 npm 官方账号，逐组确认私有 token 真能自我轮换，有一组不行就说明原因、不开；开启后每次启动 TUI，若有 token 已进阈值就直接换（只换一组，不弹确认页）。标题行显示「自动换新开（≤30 天）」或「自动换新关」。
 按 `e` 看 `.npmrc` 的全部 `key=value` 条目（带行号、可翻页，敏感值已打码）。
 
-标题栏始终显示当前版本，启动时会顺手查一下 GitHub 最新版。有新版本时状态行变成 `最新 0.4.1，按 U 升级`，按 `U` 就在界面里下载、校验 SHA-256 并原子替换自身，完成后提示重开生效——不用退出再去敲 `npm-token upgrade`。
+标题栏显示当前版本并从 npm 检查更新。独立二进制可按 `U` 更新；npm 安装的命令请使用 `npm update -g @hongmengchen/npm-token`。
 
 非交互场景：
 
@@ -266,7 +265,7 @@ npm-token auto off             # 关闭（阈值和文件保留，下次 on 不�
 - `.npmrc` 条目视图里敏感值在解析阶段就打码，渲染层拿不到明文
 - 备份文件和换新用的恢复文件都是 0600，写在同目录，方便随时 `cp` 回去
 - 自动换新开关的配置文件同样是 0600，里面只有开关、阈值和 `.npmrc` 路径，不含任何 token；`auto on` 校验不通过时不会写这个文件
-- 安装和自更新都会校验 release 的 `checksums.txt`（SHA-256）
+- npm 安装和自更新都会校验包的 SHA-512
 
 ## 更新
 
@@ -276,12 +275,11 @@ npm-token upgrade --check  # 只检查，不下载
 npm-token upgrade --force  # 版本相同也重新安装
 ```
 
-去 GitHub Releases 查最新 tag，和当前版本比对；下载当前平台的二进制后，先用 release 里的
-`checksums.txt` 校验 SHA-256，再在可执行文件同目录写临时文件、原子替换，不会留下半截文件。
+独立二进制从 npm 查询最新版，校验包的 SHA-512 后再原子替换。通过 npm 安装的命令请使用 `npm update -g @hongmengchen/npm-token`。
 装过 agent skill 的话，会用新二进制把 skill 一起刷新。安装目录需要提权时用
 `sudo npm-token upgrade`。
 
-TUI 里也一样：标题栏显示当前版本，有新版时按 `U` 直接升级。
+TUI 标题栏显示当前版本；独立二进制可按 `U` 更新，npm 管理的命令会提示使用 `npm update -g`。
 
 ## Agent skill
 
