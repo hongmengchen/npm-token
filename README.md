@@ -13,6 +13,10 @@
 [![Release](https://img.shields.io/github/v/release/hongmengchen/npm-token)](https://github.com/hongmengchen/npm-token/releases)
 [![License](https://img.shields.io/github/license/hongmengchen/npm-token)](LICENSE)
 
+![npm Token 开发认证与配置条目](docs/screenshot.png)
+
+*当前 TUI 界面使用隔离的示例配置；截图不含真实凭据。*
+
 ## 开发认证
 
 按 ↑↓ 选择条目。私有凭据按 Enter 或 m 替换，R 轮换，e 查看配置。glab、npm 官方账号按 Enter 或 L 确认后交给官方 CLI 登录，退出后自动检查。npm 官方会话失效不影响独立的 CI OIDC 发布。工具不复制 glab 凭据，不切换整份配置。
@@ -118,16 +122,7 @@ JWT 本地解 `exp`。基础凭据检查使用 `/-/whoami` 或 GitLab API；官�
 
 终端里直接运行 `npm-token` 会打开 TUI（管道 / CI 里则输出上面的纯文本；界面样式来自共享的 [tui](https://github.com/hongmengchen/tui) 主题库）：
 
-```
-npm-token  v0.7.0  .npmrc 里的 registry token
-  ~/.npmrc · 1 个 token · 3 条配置 · 已是最新
-
-│ glpat-…coco   GitLab PAT   ✓ 有效
-│ git.example.com · scopes: api
-│ 2027-03-31 到期（剩 133 天） · 6 个条目全部可访问
-
-  ↑↓ 选择  ·  enter 换 token  ·  R 现在换新  ·  a 自动开关  ·  e 看条目  ·  r 检查  ·  q 退出
-```
+当前界面见上方截图。
 
 在 TUI 里：`↑↓` 选一组 token → `enter` → 粘贴新值（`ctrl+y` 读剪贴板）→ 确认 → 自动备份、写入、联网复验；新值被拒会当场还原，列表跟着刷新。
 按 `R` 走另一条路：让 GitLab 自己换一个新 token，先出确认页，回车才动手。
