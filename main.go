@@ -15,6 +15,12 @@ import (
 var version = "0.9.4"
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "--hd-check-v2" {
+		if err := writeHDCheck(os.Stdout, hdCheck()); err != nil {
+			os.Exit(2)
+		}
+		return
+	}
 	if pluginInfo(os.Args[1:], os.Stdout) {
 		return
 	}
@@ -84,6 +90,7 @@ func usage(w io.Writer) {
 用法:
   npm-token doctor [--project DIR] [--file PATH] [--json]  只读诊断私有依赖、glab 与 npmjs
   npm-token login npmjs | login glab --host HOST           在终端交互登录
+  npm-token --hd-check-v2      只读检查，输出 HD 2 脱敏 JSON
   npm-token --plugin-manifest  输出 Harness Terminal 插件清单（不读取配置）
   npm-token                       终端里打开 TUI；管道里输出检查结果
   npm-token tui [--file PATH]     强制打开 TUI

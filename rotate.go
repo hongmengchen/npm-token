@@ -31,6 +31,9 @@ type rotatePlan struct {
 
 // buildRotationPlan 确认这组 token 能自换，并算好新到期日
 func buildRotationPlan(entries []authEntry, rep tokenReport, expiresAt string, days int) (rotatePlan, error) {
+	if len(entries) == 0 {
+		return rotatePlan{}, errEntryChanged
+	}
 	plan := rotatePlan{Host: entries[0].Host, Group: tokenGroup{Entries: entries}, Old: rep}
 
 	switch rep.Kind {
@@ -233,7 +236,26 @@ type rotateOutcome struct {
 func performRotation(path string, plan rotatePlan, noVerify bool) rotateOutcome {
 	out := rotateOutcome{Host: plan.Host, Skipped: plan.Skipped}
 
-	newToken, newExpiry, err := rotateGitLabToken(plan.Host, plan.Entries[0].Value, plan.ExpiresAt)
+	// Concurrent refreshes using the same old PAT can revoke the whole family.
+	lock := path + ".rotate.lock"
+	if err := os.Mkdir(lock, 0700); err != nil {
+		out.Err = fmt.Errorf("无法取得轮换锁，请确认没有其他轮换任务: %w", err)
+		return out
+	}
+	defer os.Remove(lock)
+	_, current, err := loadTargets(path, plan.Entries)
+	if err != nil {
+		out.Err = err
+		return out
+	}
+	for _, e := range current {
+		if !strings.EqualFold(e.Host, plan.Host) || e.Param != "_authToken" || e.EnvName != "" || e.Value != current[0].Value || !strings.HasPrefix(e.Value, "glpat-") || !safeHost.MatchString(e.Host) {
+			out.Err = errEntryChanged
+			return out
+		}
+	}
+
+	newToken, newExpiry, err := rotateGitLabToken(plan.Host, current[0].Value, plan.ExpiresAt)
 	if err != nil {
 		out.Err = err
 		return out
@@ -256,19 +278,14 @@ func performRotation(path string, plan rotatePlan, noVerify bool) rotateOutcome 
 	}
 	out.Updated = len(plan.Entries)
 
-	f, err := parseNpmrc(path)
+	// Re-read every intended key, never select a different host by token value.
+	for i := range current {
+		current[i].Value = newToken
+		current[i].RawValue = newToken
+	}
+	_, fresh, err := loadTargets(path, current)
 	if err != nil {
-		out.Err = fmt.Errorf("写完了但重读失败：%v；新值在 %s", err, recovery)
-		return out
-	}
-	var fresh []authEntry
-	for _, e := range f.Auth {
-		if e.Value == newToken {
-			fresh = append(fresh, e)
-		}
-	}
-	if len(fresh) == 0 {
-		out.Err = fmt.Errorf("写完了但在文件里找不到新值；新值在 %s", recovery)
+		out.Err = fmt.Errorf("写入后条目复核失败: %w；新值在 %s", err, recovery)
 		return out
 	}
 
@@ -407,7 +424,7 @@ func renderRotateResult(out rotateOutcome, path string, color bool) string {
 		b.WriteString("\n")
 		b.WriteString(p.yellow("   旧 token 已经被 GitLab 撤销，不能回滚。") + "\n")
 		if out.Recovery != "" {
-			b.WriteString("   新 token 同时写在 .npmrc 和恢复文件里，确认无误后可以删掉恢复文件。\n")
+			b.WriteString("   新 token 已保存在恢复文件中，请核对 .npmrc 后再删除恢复文件。\n")
 		}
 	}
 	return b.String()

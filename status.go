@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -50,6 +51,10 @@ func boolPtr(b bool) *bool { return &b }
 
 // checkToken 判断 token 类型，并尽量问出「还有效吗、什么时候到期、能访问哪些条目」
 func checkToken(entries []authEntry) tokenReport {
+	return checkTokenContext(context.Background(), entries)
+}
+
+func checkTokenContext(ctx context.Context, entries []authEntry) tokenReport {
 	first := entries[0]
 	value := first.Value
 	// _auth 是 base64(user:password)，真正的 token 在冒号后面
@@ -83,16 +88,16 @@ func checkToken(entries []authEntry) tokenReport {
 	switch {
 	case strings.HasPrefix(first.Value, "glpat-"):
 		rep.Kind = "gitlab-pat"
-		checkGitLabToken(&rep, first.Host, first.Value)
+		checkGitLabToken(ctx, &rep, first.Host, first.Value)
 	case looksLikeJWT(first.Value):
 		rep.Kind = "jwt"
 		checkJWT(&rep, first.Value)
 	case strings.HasPrefix(first.Value, "npm_"):
 		rep.Kind = "npm"
-		checkWhoami(&rep, first.Registry())
+		checkWhoami(ctx, &rep, first.Registry())
 	default:
 		rep.Kind = "unknown"
-		checkWhoami(&rep, first.Registry())
+		checkWhoami(ctx, &rep, first.Registry())
 	}
 
 	// 逐条目看能不能访问（GitLab 项目注册表能问出权限，其它 registry 靠 whoami 已覆盖）
@@ -102,7 +107,7 @@ func checkToken(entries []authEntry) tokenReport {
 		case e.ProjectID != "" && rep.Kind == "gitlab-pat" && rep.HTTP != 401:
 			code, known := projCache[e.ProjectID]
 			if !known {
-				code = gitlabProjectAccess(first.Host, e.ProjectID, first.Value)
+				code = gitlabProjectAccess(ctx, first.Host, e.ProjectID, first.Value)
 				projCache[e.ProjectID] = code
 			}
 			entry := &rep.Entries[i]
@@ -152,9 +157,9 @@ func envHint(name string) string {
 }
 
 // checkGitLabToken 问 GitLab：这个 PAT 是否有效、什么时候过期、有哪些 scope
-func checkGitLabToken(rep *tokenReport, host, token string) {
+func checkGitLabToken(ctx context.Context, rep *tokenReport, host, token string) {
 	base := gitlabAPIBase(host)
-	body, code, err := httpJSON("GET", base+"/personal_access_tokens/self", "PRIVATE-TOKEN", token, nil)
+	body, code, err := httpJSONContext(ctx, "GET", base+"/personal_access_tokens/self", "PRIVATE-TOKEN", token, nil)
 	if err != nil {
 		rep.Error = "连不上 " + host + ": " + firstLine(err.Error())
 		return
@@ -165,7 +170,7 @@ func checkGitLabToken(rep *tokenReport, host, token string) {
 		var info struct {
 			Name       string   `json:"name"`
 			Scopes     []string `json:"scopes"`
-			Active     bool     `json:"active"`
+			Active     *bool    `json:"active"`
 			Revoked    bool     `json:"revoked"`
 			CreatedAt  string   `json:"created_at"`
 			ExpiresAt  *string  `json:"expires_at"`
@@ -175,7 +180,11 @@ func checkGitLabToken(rep *tokenReport, host, token string) {
 			rep.Error = "GitLab 返回的内容看不懂: " + firstLine(err.Error())
 			return
 		}
-		rep.Valid = boolPtr(info.Active && !info.Revoked)
+		if info.Active == nil && !info.Revoked {
+			rep.Error = "GitLab 未返回凭据状态"
+			return
+		}
+		rep.Valid = boolPtr(!info.Revoked && *info.Active)
 		rep.Revoked = info.Revoked
 		rep.Scopes = info.Scopes
 		rep.CreatedAt = info.CreatedAt
@@ -237,9 +246,9 @@ func checkJWT(rep *tokenReport, token string) {
 }
 
 // checkWhoami 用 registry 的 /-/whoami 验证（npmjs 支持；GitLab 会 302 到 npmjs，等于问不出来）
-func checkWhoami(rep *tokenReport, registry string) {
+func checkWhoami(ctx context.Context, rep *tokenReport, registry string) {
 	url := whoamiURL(registry)
-	body, code, err := httpJSON("GET", url, "Authorization", "Bearer "+rep.Value, nil)
+	body, code, err := httpJSONContext(ctx, "GET", url, "Authorization", "Bearer "+rep.Value, nil)
 	if err != nil {
 		rep.Error = "连不上 " + registry + ": " + firstLine(err.Error())
 		return
@@ -273,9 +282,9 @@ func checkWhoami(rep *tokenReport, registry string) {
 }
 
 // gitlabProjectAccess 看这个 token 能不能读到该 GitLab 项目
-func gitlabProjectAccess(host, id, token string) int {
+func gitlabProjectAccess(ctx context.Context, host, id, token string) int {
 	url := gitlabAPIBase(host) + "/projects/" + id
-	_, code, err := httpJSON("GET", url, "PRIVATE-TOKEN", token, nil)
+	_, code, err := httpJSONContext(ctx, "GET", url, "PRIVATE-TOKEN", token, nil)
 	if err != nil {
 		return 0
 	}
@@ -283,11 +292,15 @@ func gitlabProjectAccess(host, id, token string) int {
 }
 
 func httpJSON(method, url, header, value string, payload []byte) (body []byte, code int, err error) {
+	return httpJSONContext(context.Background(), method, url, header, value, payload)
+}
+
+func httpJSONContext(ctx context.Context, method, url, header, value string, payload []byte) (body []byte, code int, err error) {
 	var rdr io.Reader
 	if payload != nil {
 		rdr = strings.NewReader(string(payload))
 	}
-	req, err := http.NewRequest(method, url, rdr)
+	req, err := http.NewRequestWithContext(ctx, method, url, rdr)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -303,8 +316,8 @@ func httpJSON(method, url, header, value string, payload []byte) (body []byte, c
 		return nil, 0, err
 	}
 	defer resp.Body.Close()
-	body, _ = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	return body, resp.StatusCode, nil
+	body, err = io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return body, resp.StatusCode, err
 }
 
 func checkExpiry(rep *tokenReport, date string) {

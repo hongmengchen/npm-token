@@ -308,7 +308,7 @@ func (m tuiModel) viewRotateResult() string {
 		b.WriteString("\n")
 		b.WriteString("  " + styles.Warn.Render("旧 token 已经被 GitLab 撤销，不能回滚") + "\n")
 		if out.Recovery != "" {
-			b.WriteString("  " + styles.Dim.Render("新 token 同时写在 .npmrc 和恢复文件里，确认无误后可以删掉恢复文件") + "\n")
+			b.WriteString("  " + styles.Dim.Render("新 token 已保存在恢复文件中，请核对 .npmrc 后再删除恢复文件") + "\n")
 		}
 	}
 	b.WriteString("\n")
