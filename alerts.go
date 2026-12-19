@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -84,18 +83,18 @@ func hdCheck() hdStatus {
 	if err != nil {
 		return hdUnknown
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), httpTimeout)
-	defer cancel()
-	var reports []tokenReport
+	var groups []tokenGroup
 	for _, g := range groupByToken(f.Auth) {
 		first := g.Entries[0]
 		if strings.EqualFold(first.Host, "registry.npmjs.org") || first.Param != "_authToken" || !strings.HasPrefix(first.Value, "glpat-") {
 			continue
 		}
-		reports = append(reports, checkTokenContext(ctx, g.Entries))
-		if ctx.Err() != nil {
-			break
-		}
+		groups = append(groups, g)
+	}
+	items := checkGroups(groups)
+	reports := make([]tokenReport, len(items))
+	for i := range items {
+		reports[i] = items[i].Rep
 	}
 	return hdReports(reports)
 }

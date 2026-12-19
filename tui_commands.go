@@ -75,9 +75,5 @@ func loadTokenItems(path string) ([]tokenItem, []configLine, error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	var items []tokenItem
-	for _, g := range groupByToken(f.Auth) {
-		items = append(items, tokenItem{Entries: g.Entries, Rep: checkToken(g.Entries)})
-	}
-	return items, f.Config, nil
+	return checkGroups(groupByToken(f.Auth)), f.Config, nil
 }

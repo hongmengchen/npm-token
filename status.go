@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -48,6 +49,36 @@ type tokenReport struct {
 }
 
 func boolPtr(b bool) *bool { return &b }
+
+// Read-only checks share one deadline. Keep skipped groups in the result so a
+// timeout cannot turn a partially checked configuration into an all-clear.
+func checkGroups(groups []tokenGroup) []tokenItem {
+	ctx, cancel := context.WithTimeout(context.Background(), httpTimeout)
+	defer cancel()
+	return checkGroupsContext(ctx, groups)
+}
+
+func checkGroupsContext(ctx context.Context, groups []tokenGroup) []tokenItem {
+	items := make([]tokenItem, len(groups))
+	jobs := make(chan int)
+	var wg sync.WaitGroup
+	for range min(len(groups), 4) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				entries := groups[i].Entries
+				items[i] = tokenItem{Entries: entries, Rep: checkTokenContext(ctx, entries)}
+			}
+		}()
+	}
+	for i := range groups {
+		jobs <- i
+	}
+	close(jobs)
+	wg.Wait()
+	return items
+}
 
 // checkToken 判断 token 类型，并尽量问出「还有效吗、什么时候到期、能访问哪些条目」
 func checkToken(entries []authEntry) tokenReport {
@@ -296,6 +327,9 @@ func httpJSON(method, url, header, value string, payload []byte) (body []byte, c
 }
 
 func httpJSONContext(ctx context.Context, method, url, header, value string, payload []byte) (body []byte, code int, err error) {
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
 	var rdr io.Reader
 	if payload != nil {
 		rdr = strings.NewReader(string(payload))

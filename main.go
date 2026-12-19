@@ -226,9 +226,10 @@ func runCheck(args []string) int {
 		return 2
 	}
 
-	reports := make([]tokenReport, 0, len(f.Auth))
-	for _, g := range groupByToken(f.Auth) {
-		reports = append(reports, checkToken(g.Entries))
+	items := checkGroups(groupByToken(f.Auth))
+	reports := make([]tokenReport, len(items))
+	for i := range items {
+		reports[i] = items[i].Rep
 	}
 
 	code := worstCode(reports)
