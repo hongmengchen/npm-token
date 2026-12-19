@@ -2,6 +2,11 @@
 
 更早的版本见 [GitHub Releases](https://github.com/hongmengchen/npm-token/releases)。
 
+## [0.9.4] - 2026-12-19
+
+- 将认证条目展示、按键响应和后台检查结果分开处理，统一终端入口。
+- 与 Kube Token 共用下载校验模块，核验 npm 包完整性及平台程序。
+
 ## [0.9.3] - 2026-12-18
 
 - 通过 npm 分发多平台程序和自更新，GitHub Release 保留 Harness Desk 插件包。
