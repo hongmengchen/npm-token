@@ -320,7 +320,7 @@ func diagnose(path, dir string, alerts bool) diagnosis {
 		}
 		f = &npmrcFile{Path: path}
 	}
-	var items []tokenItem
+	var groups []tokenGroup
 	for _, g := range groupByToken(f.Auth) {
 		if strings.EqualFold(g.Entries[0].Host, "registry.npmjs.org") {
 			continue
@@ -328,8 +328,9 @@ func diagnose(path, dir string, alerts bool) diagnosis {
 		if alerts && !strings.HasPrefix(g.Entries[0].Value, "glpat-") {
 			continue
 		}
-		items = append(items, tokenItem{g.Entries, checkToken(g.Entries)})
+		groups = append(groups, g)
 	}
+	items := checkGroups(groups)
 	d := summarize(items)
 	if alerts {
 		return d

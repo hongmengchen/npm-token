@@ -27,9 +27,10 @@ type releaseAsset struct {
 }
 
 type releaseInfo struct {
-	TagName string         `json:"tag_name"`
-	HTMLURL string         `json:"html_url"`
-	Assets  []releaseAsset `json:"assets"`
+	TagName      string         `json:"tag_name"`
+	HTMLURL      string         `json:"html_url"`
+	Assets       []releaseAsset `json:"assets"`
+	NpmIntegrity string         `json:"-"`
 }
 
 // runUpgrade 实现 `npm-token upgrade`
@@ -40,6 +41,10 @@ func runUpgrade(args []string) int {
 	force := fs.Bool("force", false, "版本相同也重新安装")
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintln(os.Stderr, "参数不对: "+err.Error())
+		return 2
+	}
+	if !*check && os.Getenv("HMCK_NPM_MANAGED_TOOL") == "npm-token" {
+		fmt.Fprintln(os.Stderr, "此工具由 npm 管理，请运行 npm update -g @hongmengchen/npm-token")
 		return 2
 	}
 
@@ -76,10 +81,7 @@ func runUpgrade(args []string) int {
 
 // fetchLatestRelease 先走 releases/latest 的跳转（不吃 API 限流），失败再回落到 API
 func fetchLatestRelease() (*releaseInfo, error) {
-	if rel, err := fetchLatestViaRedirect(); err == nil {
-		return rel, nil
-	}
-	return fetchLatestViaAPI()
+	return fetchNpmRelease()
 }
 
 func fetchLatestViaRedirect() (*releaseInfo, error) {
@@ -178,6 +180,9 @@ func releaseAssetURL(rel *releaseInfo) (string, error) {
 
 // releaseChecksum 从 release 的 checksums.txt 里取当前平台二进制的 SHA-256
 func releaseChecksum(rel *releaseInfo) (string, error) {
+	if rel.NpmIntegrity != "" {
+		return rel.NpmIntegrity, nil
+	}
 	var url string
 	for _, a := range rel.Assets {
 		if a.Name == "checksums.txt" {
@@ -232,6 +237,9 @@ func currentExecutable() (string, error) {
 
 // applyRelease 校验并安装 release 里当前平台的二进制，顺带刷新已装的 agent skill
 func applyRelease(rel *releaseInfo) (string, error) {
+	if os.Getenv("HMCK_NPM_MANAGED_TOOL") == "npm-token" {
+		return "", fmt.Errorf("此工具由 npm 管理，请运行 npm update -g @hongmengchen/npm-token")
+	}
 	url, err := releaseAssetURL(rel)
 	if err != nil {
 		return "", err
@@ -245,12 +253,19 @@ func applyRelease(rel *releaseInfo) (string, error) {
 		return "", err
 	}
 
-	tmp, err := downloadBinary(url, filepath.Dir(exe))
-	if err != nil {
-		return "", err
+	var tmp string
+	if strings.HasPrefix(want, "sha512-") {
+		tmp, err = downloadNpmBinary(url, want, filepath.Dir(exe), nil)
+	} else {
+		tmp, err = downloadBinary(url, filepath.Dir(exe))
+		if err == nil {
+			err = verifyChecksum(tmp, want)
+		}
 	}
-	if err := verifyChecksum(tmp, want); err != nil {
-		_ = os.Remove(tmp)
+	if err != nil {
+		if tmp != "" {
+			_ = os.Remove(tmp)
+		}
 		return "", err
 	}
 	if err := installBinary(tmp, exe); err != nil {

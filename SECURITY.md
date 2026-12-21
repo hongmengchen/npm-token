@@ -18,5 +18,5 @@ https://github.com/hongmengchen/npm-token/security/advisories/new
 
 - token 只在本机 `~/.npmrc` 和内存里；`check` 只读，输出和 JSON 都是掩码
 - 写入前备份 `0600`，同目录临时文件 + rename 原子替换；新 token 被明确拒绝时自动还原
-- 下载和自更新都会校验 release 里的 `checksums.txt`（SHA-256），校验失败不会覆盖原文件
-- 更新检查只访问 GitHub Releases；没有遥测
+- npm 安装和自更新校验包的 SHA-512，校验失败不会覆盖原文件
+- 更新检查访问 npm registry；没有遥测

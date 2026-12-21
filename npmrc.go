@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -43,6 +44,7 @@ type configLine struct {
 }
 
 type npmrcFile struct {
+	raw        string
 	Path       string
 	Lines      []string
 	Auth       []authEntry
@@ -112,7 +114,7 @@ func parseNpmrc(path string) (*npmrcFile, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := &npmrcFile{Path: path, Lines: strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")}
+	f := &npmrcFile{Path: path, raw: string(data), Lines: strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")}
 
 	for i, raw := range f.Lines {
 		line := strings.TrimSpace(raw)
@@ -208,31 +210,87 @@ func projectIDOf(prefix string) string {
 	return id
 }
 
-// rewriteAuth 把指定行替换成新 token，保留其余内容不动；先备份再原子写
-func rewriteAuth(path string, targets []authEntry, token string) (backup string, err error) {
+var errEntryChanged = errors.New("认证条目已变化或不唯一，请重新加载 .npmrc 再操作")
+
+// A line number is a display hint, never an identity. Reorderings and comment
+// edits are safe, but a missing, shadowed or replaced credential aborts the group.
+func (f *npmrcFile) matchTargets(targets []authEntry) ([]authEntry, error) {
+	if len(targets) == 0 {
+		return nil, errEntryChanged
+	}
+	type identity struct{ prefix, param string }
+	index := make(map[identity][]authEntry)
+	for _, e := range f.Auth {
+		id := identity{e.Prefix, e.Param}
+		index[id] = append(index[id], e)
+	}
+	matched := make([]authEntry, 0, len(targets))
+	for _, t := range targets {
+		id := identity{t.Prefix, t.Param}
+		values := index[id]
+		if len(values) != 1 {
+			return nil, errEntryChanged
+		}
+		delete(index, id)
+		t.LineNo = values[0].LineNo
+		if t != values[0] {
+			return nil, errEntryChanged
+		}
+		matched = append(matched, values[0])
+	}
+	return matched, nil
+}
+
+func loadTargets(path string, targets []authEntry) (*npmrcFile, []authEntry, error) {
+	st, err := os.Lstat(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !st.Mode().IsRegular() {
+		return nil, nil, errors.New("只允许修改普通 .npmrc 文件")
+	}
 	f, err := parseNpmrc(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	matched, err := f.matchTargets(targets)
+	return f, matched, err
+}
+
+func rewriteAuth(path string, targets []authEntry, token string) (backup string, err error) {
+	f, matched, err := loadTargets(path, targets)
 	if err != nil {
 		return "", err
 	}
-	changed := make([]string, len(f.Lines))
-	copy(changed, f.Lines)
-	for _, t := range targets {
-		if t.File != path || t.LineNo >= len(changed) {
-			continue
-		}
-		orig := changed[t.LineNo]
-		i := strings.Index(orig, "=")
-		if i < 0 {
-			continue
-		}
-		changed[t.LineNo] = orig[:i+1] + token
+	if token == "" || strings.ContainsAny(token, "\r\n") {
+		return "", errors.New("新值格式不合法")
 	}
-
-	backup = fmt.Sprintf("%s.bak.%s", path, timestamp())
-	if err := copyFile(path, backup); err != nil {
+	// Preserve all unrelated bytes, including mixed CRLF and LF endings.
+	changed := strings.Split(f.raw, "\n")
+	for _, t := range matched {
+		line := changed[t.LineNo]
+		prefix, _, _ := strings.Cut(line, "=")
+		changed[t.LineNo] = prefix + "=" + token
+		if strings.HasSuffix(line, "\r") {
+			changed[t.LineNo] += "\r"
+		}
+	}
+	b, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".bak."+timestamp()+"-*")
+	if err != nil {
 		return "", fmt.Errorf("备份失败: %w", err)
 	}
-	if err := writeFileAtomic(path, strings.Join(changed, "\n")); err != nil {
+	backup = b.Name()
+	if _, err = b.WriteString(f.raw); err == nil {
+		err = b.Sync()
+	}
+	if closeErr := b.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(backup)
+		return "", fmt.Errorf("备份失败: %w", err)
+	}
+	if err := writeFileChecked(path, strings.Join(changed, "\n"), &f.raw); err != nil {
 		return backup, fmt.Errorf("写入失败: %w", err)
 	}
 	return backup, nil

@@ -30,6 +30,10 @@ func copyFile(src, dst string) error {
 
 // writeFileAtomic 同目录临时文件 + 保留原权限 + rename，写一半断电也不会留下残缺的 .npmrc
 func writeFileAtomic(path, data string) error {
+	return writeFileChecked(path, data, nil)
+}
+
+func writeFileChecked(path, data string, expected *string) error {
 	mode := os.FileMode(0o600)
 	if st, err := os.Stat(path); err == nil {
 		mode = st.Mode().Perm()
@@ -55,6 +59,16 @@ func writeFileAtomic(path, data string) error {
 	}
 	if err := os.Chmod(tmpName, mode); err != nil {
 		return err
+	}
+	if expected != nil {
+		st, err := os.Lstat(path)
+		if err != nil || !st.Mode().IsRegular() {
+			return errEntryChanged
+		}
+		current, err := os.ReadFile(path)
+		if err != nil || string(current) != *expected {
+			return errEntryChanged
+		}
 	}
 	return os.Rename(tmpName, path)
 }

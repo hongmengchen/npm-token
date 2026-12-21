@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -69,4 +70,62 @@ func emitAlerts(d diagnosis) int {
 		return 2
 	}
 	return 0
+}
+
+// Same private PAT scope as alerts. A project denial is not evidence that
+// the credential itself has been revoked. Never launch npm/glab or rotate.
+func hdCheck() hdStatus {
+	path, err := defaultNpmrcPath()
+	if err != nil {
+		return hdUnknown
+	}
+	f, err := parseNpmrc(path)
+	if err != nil {
+		return hdUnknown
+	}
+	var groups []tokenGroup
+	for _, g := range groupByToken(f.Auth) {
+		first := g.Entries[0]
+		if strings.EqualFold(first.Host, "registry.npmjs.org") || first.Param != "_authToken" || !strings.HasPrefix(first.Value, "glpat-") {
+			continue
+		}
+		groups = append(groups, g)
+	}
+	items := checkGroups(groups)
+	reports := make([]tokenReport, len(items))
+	for i := range items {
+		reports[i] = items[i].Rep
+	}
+	return hdReports(reports)
+}
+
+func hdReports(reports []tokenReport) hdStatus {
+	if len(reports) == 0 {
+		return hdUnknown
+	}
+	unknown, expiring := false, false
+	for _, r := range reports {
+		if r.HTTP == 401 || r.Revoked || r.Expired || (r.HTTP == 200 && r.Valid != nil && !*r.Valid) {
+			return hdInvalid
+		}
+		if r.HTTP != 200 || r.Valid == nil || r.Error != "" {
+			unknown = true
+			continue
+		}
+		for _, e := range r.Entries {
+			if e.Access != "ok" {
+				unknown = true
+			}
+		}
+		if days, ok := daysLeft(r.ExpiresAt); ok && days >= 0 && days <= 14 {
+			expiring = true
+		}
+	}
+	if expiring {
+		return hdExpiring
+	}
+	if unknown {
+		return hdUnknown
+	}
+	return hdOK
 }
