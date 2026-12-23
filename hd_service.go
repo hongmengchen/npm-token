@@ -10,6 +10,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -303,9 +305,128 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 			}
 			return nil, errors.New(msg)
 		}
-		return map[string]any{"ok": true, "host": host}, nil
+		// glab auth logout removes credentials/keyring entries but leaves an empty
+		// hosts.<host> stub in config.yml, so remove that stub cleanly if present.
+		removedHost := removeGlabHostFromConfigs(host)
+		return map[string]any{"ok": true, "host": host, "removedConfig": removedHost}, nil
 
 	default:
 		return nil, errors.New("不支持的方法: " + method)
 	}
+}
+
+func glabConfigCandidates() []string {
+	var paths []string
+	if dir := strings.TrimSpace(os.Getenv("GLAB_CONFIG_DIR")); dir != "" {
+		paths = append(paths, filepath.Join(dir, "config.yml"))
+		return paths
+	}
+	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
+		paths = append(paths, filepath.Join(xdg, "glab-cli", "config.yml"))
+	}
+	if runtime.GOOS == "windows" {
+		if local := os.Getenv("LOCALAPPDATA"); local != "" {
+			paths = append(paths, filepath.Join(local, "glab-cli", "config.yml"))
+		}
+		if appdata := os.Getenv("APPDATA"); appdata != "" {
+			paths = append(paths, filepath.Join(appdata, "glab-cli", "config.yml"))
+		}
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		paths = append(paths, filepath.Join(home, ".config", "glab-cli", "config.yml"))
+	}
+	return paths
+}
+
+func leadingSpaces(s string) int {
+	n := 0
+	for n < len(s) && s[n] == ' ' {
+		n++
+	}
+	return n
+}
+
+func parseYAMLHostKey(line, target string) bool {
+	trimmed := strings.TrimSpace(line)
+	if !strings.HasSuffix(trimmed, ":") {
+		return false
+	}
+	key := strings.TrimSpace(strings.TrimSuffix(trimmed, ":"))
+	key = strings.Trim(key, `"'`)
+	return strings.EqualFold(key, target)
+}
+
+func stripYAMLHostBlock(content, host string) (string, bool) {
+	newline := "\n"
+	if strings.Contains(content, "\r\n") {
+		newline = "\r\n"
+	}
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	out := make([]string, 0, len(lines))
+	inHosts := false
+	skipIndent := -1
+	hostIndent := -1
+	removed := false
+
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		indent := leadingSpaces(line)
+
+		if skipIndent >= 0 {
+			if trimmed == "" || indent > skipIndent {
+				continue
+			}
+			skipIndent = -1
+		}
+		if !inHosts {
+			if indent == 0 && trimmed == "hosts:" {
+				inHosts = true
+			}
+			out = append(out, line)
+			continue
+		}
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") && indent == 0 {
+			inHosts = false
+			out = append(out, line)
+			continue
+		}
+		if trimmed != "" && !strings.HasPrefix(trimmed, "#") && indent > 0 {
+			if hostIndent < 0 {
+				hostIndent = indent
+			}
+			if indent == hostIndent && parseYAMLHostKey(line, host) {
+				skipIndent = indent
+				removed = true
+				continue
+			}
+		}
+		out = append(out, line)
+	}
+	if !removed {
+		return content, false
+	}
+	return strings.Join(out, newline), true
+}
+
+func removeGlabHostFromConfigs(host string) bool {
+	removedAny := false
+	seen := map[string]bool{}
+	for _, p := range glabConfigCandidates() {
+		if seen[p] {
+			continue
+		}
+		seen[p] = true
+		data, err := os.ReadFile(p)
+		if err != nil {
+			continue
+		}
+		updated, changed := stripYAMLHostBlock(string(data), host)
+		if !changed {
+			continue
+		}
+		if err := os.WriteFile(p, []byte(updated), 0o600); err == nil {
+			removedAny = true
+		}
+	}
+	return removedAny
 }
