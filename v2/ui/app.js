@@ -89,14 +89,15 @@ function render() {
     ),
     selected ? el('section', { class: 'card' },
       el('h2', null, '更新 Token · ' + ((selected.report.hosts || []).join(', ') || 'registry')),
-      el('form', { onSubmit: e => onSubmit(e, selected) },
+      el('div', null,
         el('div', { class: 'field' },
           el('label', { for: 'token' }, '新 Token（不会回显，写入前自动备份）'),
           el('input', {
             id: 'token', class: 'input mono', type: 'password', autocomplete: 'off',
             placeholder: '粘贴新的 registry token',
             value: state.token, disabled: busy,
-            onInput: e => { state.token = e.target.value }
+            onInput: e => { state.token = e.target.value },
+            onKeydown: e => { if (e.key === 'Enter') onSubmit(e, selected) }
           })
         ),
         el('div', { class: 'row' },
@@ -106,7 +107,7 @@ function render() {
           )
         ),
         el('div', { class: 'actions' },
-          el('button', { type: 'submit', class: 'primary', disabled: busy }, state.busy === 'set' ? '写入中…' : '更新 Token')
+          el('button', { type: 'button', class: 'primary', disabled: busy, onClick: e => onSubmit(e, selected) }, state.busy === 'set' ? '写入中…' : '更新 Token')
         )
       )
     ) : null,
@@ -143,7 +144,7 @@ async function load() {
 }
 
 async function onSubmit(e, item) {
-  e.preventDefault()
+  e?.preventDefault?.()
   if (!state.token.trim()) return setNotice('warn', '请粘贴新的 token')
   state.busy = 'set'
   state.notice = null
