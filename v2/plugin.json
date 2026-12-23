@@ -1,15 +1,17 @@
 {
   "id": "npm-token",
   "name": "npm Token",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "protocol": 2,
   "engines": { "harnessDesk": "^2.0.0" },
   "platforms": ["win32-x64"],
   "entries": {
+    "gui": "ui/index.html",
+    "service": { "runtime": "native", "file": "npm-token.exe", "args": ["hd-service"] },
     "cli": { "runtime": "native", "file": "npm-token.exe" },
     "tui": { "runtime": "native", "file": "npm-token.exe" }
   },
-  "methods": [],
+  "methods": ["check", "setToken", "auto", "doctor"],
   "permissions": [],
   "contributes": { "label": "npm 凭据", "background": true }
 }
