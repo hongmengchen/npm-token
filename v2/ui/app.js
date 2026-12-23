@@ -10,6 +10,10 @@ const state = {
   token: '',
   noVerify: false,
   doctor: null,
+  glab: null,
+  glabHost: '',
+  glabToken: '',
+  glabNotice: null,
   busy: '',
   notice: null,
 }
@@ -114,7 +118,55 @@ function render() {
     state.doctor ? el('section', { class: 'card' },
       el('h2', null, '只读诊断报告'),
       el('pre', { class: 'diag' }, JSON.stringify(state.doctor, null, 2))
-    ) : null
+    ) : null,
+    el('section', { class: 'card' },
+      el('div', { class: 'head', style: 'margin-bottom:8px' },
+        el('div', { class: 'head-title' },
+          el('h2', { style: 'margin:0' }, 'GitLab CLI 登录（glab）'),
+          state.glab?.cliFound
+            ? el('span', { class: 'badge ok' }, '官方 glab CLI')
+            : el('span', { class: 'badge warn' }, '未检测到 glab CLI')
+        ),
+        el('button', { type: 'button', disabled: busy, onClick: loadGlab }, state.busy === 'glab' ? '刷新中…' : '刷新 glab')
+      ),
+      state.glabNotice ? el('div', { class: 'notice ' + state.glabNotice.kind, role: 'status', style: 'margin-bottom:10px' }, state.glabNotice.text) : null,
+      state.glab?.hosts?.length
+        ? el('div', { class: 'list', style: 'margin-bottom:12px' }, state.glab.hosts.map(h => {
+            const ok = h.status === 'authenticated'
+            const cls = ok ? 'ok' : h.status === 'signed_out' ? 'warn' : 'err'
+            const label = ok ? '已登录' : h.status === 'signed_out' ? '未登录' : '检查失败'
+            const sub = [h.user || '', h.source || ''].filter(Boolean).join(' · ')
+            return el('div', { class: 'item', style: 'cursor:default' },
+              el('div', { class: 'item-main' },
+                el('div', { class: 'item-title' },
+                  el('span', { class: 'mono' }, h.host),
+                  el('span', { class: 'badge ' + cls }, label)
+                ),
+                sub ? el('div', { class: 'item-sub mono' }, sub) : null
+              ),
+              el('button', { type: 'button', disabled: busy, onClick: () => onGlabLogout(h.host) }, '删除 / 退出')
+            )
+          }))
+        : el('p', { class: 'muted', style: 'margin:0 0 12px' },
+            state.glab?.cliFound ? '本机 glab 暂无已记录的主机。' : '未检测到官方 glab CLI，可运行 winget install glab.glab 安装。'
+          ),
+      state.glab?.cliFound ? el('div', { class: 'row', style: 'margin:0' },
+        el('input', {
+          class: 'input mono', style: 'flex:1;min-width:160px', type: 'text',
+          placeholder: 'gitlab.example.com',
+          value: state.glabHost, disabled: busy,
+          onInput: e => { state.glabHost = e.target.value }
+        }),
+        el('input', {
+          class: 'input mono', style: 'flex:1.2;min-width:180px', type: 'password', autocomplete: 'off',
+          placeholder: 'PAT（仅通过 stdin 传给 glab CLI）',
+          value: state.glabToken, disabled: busy,
+          onInput: e => { state.glabToken = e.target.value },
+          onKeydown: e => { if (e.key === 'Enter') onGlabLogin() }
+        }),
+        el('button', { type: 'button', class: 'primary', disabled: busy, onClick: onGlabLogin }, state.busy === 'glabLogin' ? '登录中…' : '登录 glab')
+      ) : null
+    )
   )
   root.replaceChildren(view)
 }
@@ -122,6 +174,53 @@ function render() {
 function setNotice(kind, text) {
   state.notice = { kind, text }
   render()
+}
+
+async function loadGlab() {
+  try {
+    state.glab = await window.desk.invoke('glabStatus')
+  } catch (e) {
+    state.glabNotice = { kind: 'err', text: '读取 glab 状态失败：' + (e?.message || e) }
+  }
+  render()
+}
+
+async function onGlabLogin() {
+  const host = state.glabHost.trim()
+  const token = state.glabToken.trim()
+  if (!host) return (state.glabNotice = { kind: 'warn', text: '请填写 GitLab 主机名' }, render())
+  if (!token) return (state.glabNotice = { kind: 'warn', text: '请粘贴 GitLab PAT' }, render())
+  state.busy = 'glabLogin'
+  state.glabNotice = { kind: 'warn', text: '正在通过官方 glab CLI 登录 ' + host + ' …' }
+  render()
+  try {
+    await window.desk.invoke('glabLogin', { host, token })
+    state.glabToken = ''
+    await loadGlab()
+    state.glabNotice = { kind: 'ok', text: '已登录 glab：' + host }
+  } catch (err) {
+    state.glabNotice = { kind: 'err', text: 'glab 登录失败：' + (err?.message || err) }
+  } finally {
+    state.busy = ''
+    render()
+  }
+}
+
+async function onGlabLogout(host) {
+  if (!window.confirm('确定通过官方 glab auth logout 删除 ' + host + ' 的登录凭据与配置？')) return
+  state.busy = 'glabLogout'
+  state.glabNotice = { kind: 'warn', text: '正在删除 ' + host + ' …' }
+  render()
+  try {
+    await window.desk.invoke('glabLogout', { host })
+    await loadGlab()
+    state.glabNotice = { kind: 'ok', text: '已移除 glab 主机：' + host }
+  } catch (err) {
+    state.glabNotice = { kind: 'err', text: '删除失败：' + (err?.message || err) }
+  } finally {
+    state.busy = ''
+    render()
+  }
 }
 
 async function load() {
@@ -134,6 +233,7 @@ async function load() {
     state.items = r.items || []
     state.auto = r.auto || null
     if (state.selectedIdx >= state.items.length) state.selectedIdx = 0
+    await loadGlab()
   } catch (e) {
     setNotice('err', '检查失败：' + (e?.message || e))
     return

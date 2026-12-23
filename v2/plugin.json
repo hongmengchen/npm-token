@@ -1,7 +1,7 @@
 {
   "id": "npm-token",
   "name": "npm Token",
-  "version": "2.0.3",
+  "version": "2.0.4",
   "protocol": 2,
   "engines": { "harnessDesk": "^2.0.0" },
   "platforms": ["win32-x64"],
@@ -11,7 +11,7 @@
     "cli": { "runtime": "native", "file": "npm-token.exe" },
     "tui": { "runtime": "native", "file": "npm-token.exe" }
   },
-  "methods": ["check", "setToken", "auto", "doctor"],
+  "methods": ["check", "setToken", "auto", "doctor", "glabStatus", "glabLogin", "glabLogout"],
   "permissions": [],
   "contributes": { "label": "npm 凭据", "background": true }
 }

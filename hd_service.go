@@ -2,9 +2,14 @@ package main
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"os/exec"
 	"strings"
 	"time"
 )
@@ -54,6 +59,44 @@ func runHDService(in io.Reader, out io.Writer) int {
 		_ = enc.Encode(rpcResponse{Protocol: 2, ID: req.ID, Value: val})
 	}
 	return 0
+}
+
+func runGlabCLI(ctx context.Context, stdin string, args ...string) ([]byte, []byte, int, error) {
+	exe, err := glabExecutable()
+	if err != nil {
+		return nil, nil, -1, errors.New("未找到官方 glab CLI（可运行 winget install glab.glab 安装）")
+	}
+	cmd := exec.CommandContext(ctx, exe, args...)
+	env := make([]string, 0, len(os.Environ())+1)
+	for _, e := range os.Environ() {
+		k, _, _ := strings.Cut(e, "=")
+		if strings.EqualFold(k, "GLAB_CHECK_UPDATE") {
+			continue
+		}
+		env = append(env, e)
+	}
+	cmd.Env = append(env, "GLAB_CHECK_UPDATE=false")
+	if home, err := os.UserHomeDir(); err == nil {
+		cmd.Dir = home
+	}
+	if stdin != "" {
+		cmd.Stdin = strings.NewReader(stdin)
+	}
+	hideWindow(cmd)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	err = cmd.Run()
+	code := 0
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			code = ee.ExitCode()
+		} else {
+			return stdout.Bytes(), stderr.Bytes(), -1, err
+		}
+	}
+	return stdout.Bytes(), stderr.Bytes(), code, nil
 }
 
 func handleHDMethod(method string, args []json.RawMessage) (any, error) {
@@ -175,6 +218,92 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 			return nil, err
 		}
 		return diagnose(path, "", false), nil
+
+	case "glabStatus":
+		if _, err := glabExecutable(); err != nil {
+			return map[string]any{"cliFound": false, "hosts": []any{}}, nil
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		out, _, _, err := runGlabCLI(ctx, "", "auth", "status", "--all", "--output", "json")
+		if err != nil {
+			return nil, err
+		}
+		rows := glabRows(out)
+		hosts := make([]map[string]any, 0, len(rows))
+		for _, r := range rows {
+			hosts = append(hosts, map[string]any{
+				"host":   r.Host,
+				"status": r.Status,
+				"user":   r.User,
+				"source": r.Source,
+			})
+		}
+		return map[string]any{"cliFound": true, "hosts": hosts}, nil
+
+	case "glabLogin":
+		if len(args) == 0 {
+			return nil, errors.New("缺少参数")
+		}
+		var input struct {
+			Host  string `json:"host"`
+			Token string `json:"token"`
+		}
+		if err := json.Unmarshal(args[0], &input); err != nil {
+			return nil, errors.New("参数格式无效")
+		}
+		host := strings.TrimSpace(input.Host)
+		tok := strings.TrimSpace(input.Token)
+		if !safeHost.MatchString(host) {
+			return nil, errors.New("请填写有效的 GitLab 主机名（例如 gitlab.example.com）")
+		}
+		if tok == "" {
+			return nil, errors.New("token 不能为空")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		// Pass PAT via stdin so it never appears in process args or history.
+		_, stderr, code, err := runGlabCLI(ctx, tok+"\n", "auth", "login", "--hostname", host, "--stdin")
+		if err != nil {
+			return nil, err
+		}
+		if code != 0 {
+			msg := strings.TrimSpace(string(stderr))
+			if msg == "" {
+				msg = fmt.Sprintf("glab 登录失败（退出码 %d）", code)
+			}
+			return nil, errors.New(msg)
+		}
+		return map[string]any{"ok": true, "host": host}, nil
+
+	case "glabLogout":
+		if len(args) == 0 {
+			return nil, errors.New("缺少参数")
+		}
+		var input struct {
+			Host string `json:"host"`
+		}
+		if err := json.Unmarshal(args[0], &input); err != nil {
+			return nil, errors.New("参数格式无效")
+		}
+		host := strings.TrimSpace(input.Host)
+		if !safeHost.MatchString(host) {
+			return nil, errors.New("请指定有效的 GitLab 主机名")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_, stderr, code, err := runGlabCLI(ctx, "", "auth", "logout", "--hostname", host)
+		if err != nil {
+			return nil, err
+		}
+		if code != 0 {
+			msg := strings.TrimSpace(string(stderr))
+			if msg == "" {
+				msg = fmt.Sprintf("glab 退出登录失败（退出码 %d）", code)
+			}
+			return nil, errors.New(msg)
+		}
+		return map[string]any{"ok": true, "host": host}, nil
 
 	default:
 		return nil, errors.New("不支持的方法: " + method)
