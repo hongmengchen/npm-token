@@ -1,0 +1,2 @@
+# Fixture value used by dashboard_test.go to prove tokens are never echoed.
+text:glpat-synthetic-not-for-display
