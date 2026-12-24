@@ -72,7 +72,8 @@ func runGlabCLI(ctx context.Context, stdin string, args ...string) ([]byte, []by
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, e := range os.Environ() {
 		k, _, _ := strings.Cut(e, "=")
-		if strings.EqualFold(k, "GLAB_CHECK_UPDATE") {
+		key := strings.ToUpper(k)
+		if key == "GLAB_CHECK_UPDATE" || (len(args) > 0 && args[0] == "api" && (strings.Contains(key, "TOKEN") || key == "GITLAB_HOST")) {
 			continue
 		}
 		env = append(env, e)
@@ -130,10 +131,13 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 			"file":    path,
 			"items":   outItems,
 			"auto": map[string]any{
-				"enabled": auto.AutoRefresh,
+				"enabled": auto.AutoRefresh && auto.targets(path),
 				"ifDays":  ifDays,
 			},
 		}, nil
+
+	case "autoRefresh":
+		return hdAutoRefresh()
 
 	case "setToken":
 		if len(args) == 0 {
@@ -193,6 +197,23 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 				return nil, errors.New("参数格式无效")
 			}
 			if patch.Enabled != nil {
+				path, err := defaultNpmrcPath()
+				if err != nil {
+					return nil, err
+				}
+				if *patch.Enabled {
+					items, _, err := loadTokenItems(path)
+					if err != nil {
+						return nil, errors.New("无法检查 npm 配置")
+					}
+					private := privateOnly(items)
+					if len(private) == 0 || len(checkRefreshable(private)) != 0 {
+						return nil, errors.New("请先确认私有仓库的 GitLab PAT 有效，且具备 api 或 self_rotate 权限")
+					}
+					auto.File = path
+				} else if !auto.targets(path) {
+					return nil, errors.New("此面板只管理默认 npm 配置")
+				}
 				auto.AutoRefresh = *patch.Enabled
 			}
 			if patch.IfDays != nil {
@@ -232,13 +253,22 @@ func handleHDMethod(method string, args []json.RawMessage) (any, error) {
 			return nil, err
 		}
 		rows := glabRows(out)
+		lookupCtx, stopLookup := context.WithTimeout(context.Background(), 12*time.Second)
+		defer stopLookup()
 		hosts := make([]map[string]any, 0, len(rows))
 		for _, r := range rows {
+			var expiry string
+			if r.Status == "authenticated" && r.Source != "env" && lookupCtx.Err() == nil {
+				ctx, done := context.WithTimeout(lookupCtx, 4*time.Second)
+				expiry = glabExpiry(ctx, r.Host)
+				done()
+			}
 			hosts = append(hosts, map[string]any{
-				"host":   r.Host,
-				"status": r.Status,
-				"user":   r.User,
-				"source": r.Source,
+				"host":      r.Host,
+				"status":    r.Status,
+				"user":      r.User,
+				"source":    r.Source,
+				"expiresAt": expiry,
 			})
 		}
 		return map[string]any{"cliFound": true, "hosts": hosts}, nil

@@ -16,25 +16,10 @@ const state = {
   glabNotice: null,
   busy: '',
   notice: null,
+  nextAutoCheck: 0,
 }
 
-function el(tag, attrs, ...children) {
-  const node = document.createElement(tag)
-  if (attrs) {
-    for (const [k, v] of Object.entries(attrs)) {
-      if (v === undefined || v === null || v === false) continue
-      if (k === 'class') node.className = v
-      else if (k.startsWith('on')) node.addEventListener(k.slice(2).toLowerCase(), v)
-      else if (k === 'checked' || k === 'disabled') node[k] = !!v
-      else node.setAttribute(k, v === true ? '' : String(v))
-    }
-  }
-  for (const child of children.flat()) {
-    if (child === null || child === undefined || child === false) continue
-    node.append(typeof child === 'string' ? document.createTextNode(child) : child)
-  }
-  return node
-}
+const { el, badge, notice } = window.credentialUI
 
 function statusOf(rep) {
   if (rep.revoked || rep.expired || rep.valid === false) return ['err', rep.revoked ? '已吊销' : rep.expired ? '已过期' : '无效']
@@ -59,13 +44,13 @@ function render() {
       ),
       el('div', { class: 'actions' },
         el('button', { disabled: busy, onClick: toggleAuto },
-          state.auto?.enabled ? `自动换新：开（${state.auto.ifDays}天）` : '自动换新：关'
+          state.auto?.enabled ? `面板自动换新：开（${state.auto.ifDays} 天）` : '自动换新：关'
         ),
         el('button', { disabled: busy, onClick: runDoctor }, state.busy === 'doctor' ? '诊断中…' : '只读诊断'),
         el('button', { disabled: busy, onClick: load }, state.busy === 'load' ? '检查中…' : '刷新检查')
       )
     ),
-    state.notice ? el('div', { class: 'notice ' + state.notice.kind, role: 'status' }, state.notice.text) : null,
+    notice(state.notice),
     state.file ? el('p', { class: 'muted mono', style: 'margin:0 0 10px' }, '配置文件：' + state.file) : null,
     el('section', { class: 'card' },
       el('h2', null, '.npmrc Token 分组'),
@@ -87,7 +72,7 @@ function render() {
                 ),
                 el('div', { class: 'item-sub mono' }, [rep.token || '', rep.expires_in ? '到期 ' + rep.expires_in : rep.expires_at ? '到期 ' + rep.expires_at : ''].filter(Boolean).join(' · '))
               ),
-              el('span', { class: 'badge ' + cls }, label)
+              badge(cls, label)
             )
           }))
     ),
@@ -129,18 +114,18 @@ function render() {
         ),
         el('button', { type: 'button', disabled: busy, onClick: loadGlab }, state.busy === 'glab' ? '刷新中…' : '刷新 glab')
       ),
-      state.glabNotice ? el('div', { class: 'notice ' + state.glabNotice.kind, role: 'status', style: 'margin-bottom:10px' }, state.glabNotice.text) : null,
+      notice(state.glabNotice, 'margin-bottom:10px'),
       state.glab?.hosts?.length
         ? el('div', { class: 'list', style: 'margin-bottom:12px' }, state.glab.hosts.map(h => {
             const ok = h.status === 'authenticated'
             const cls = ok ? 'ok' : h.status === 'signed_out' ? 'warn' : 'err'
             const label = ok ? '已登录' : h.status === 'signed_out' ? '未登录' : '检查失败'
-            const sub = [h.user || '', h.source || ''].filter(Boolean).join(' · ')
+            const sub = [h.user, h.source, ok ? (h.expiresAt ? '到期 ' + h.expiresAt : '到期时间未知') : ''].filter(Boolean).join(' · ')
             return el('div', { class: 'item', style: 'cursor:default' },
               el('div', { class: 'item-main' },
                 el('div', { class: 'item-title' },
                   el('span', { class: 'mono' }, h.host),
-                  el('span', { class: 'badge ' + cls }, label)
+                  badge(cls, label)
                 ),
                 sub ? el('div', { class: 'item-sub mono' }, sub) : null
               ),
@@ -274,9 +259,28 @@ async function toggleAuto() {
   try {
     const r = await window.desk.invoke('auto', { enabled: next, ifDays: state.auto?.ifDays || 30 })
     state.auto = r
+    state.nextAutoCheck = 0
     setNotice('ok', next ? `已开启自动换新（到期前 ${r.ifDays} 天）` : '已关闭自动换新')
   } catch (err) {
     setNotice('err', '切换自动换新失败：' + (err?.message || err))
+  } finally {
+    state.busy = ''
+    render()
+  }
+}
+
+async function maybeAutoRotate() {
+  if (state.busy || !state.auto?.enabled || document.hidden || Date.now() < state.nextAutoCheck) return
+  state.nextAutoCheck = Date.now() + 15 * 60 * 1000
+  state.busy = 'autoRefresh'
+  render()
+  try {
+    const result = await window.desk.invoke('autoRefresh')
+    if (result.rotated) await load()
+    if (result.failed) setNotice('warn', '自动换新成功 ' + result.rotated + ' 组，失败 ' + result.failed + ' 组。请检查 GitLab 登录与 .npmrc。')
+    else if (result.rotated) setNotice('ok', '已自动换新 ' + result.rotated + ' 组 GitLab 凭据')
+  } catch (err) {
+    setNotice('err', '自动换新失败：' + (err?.message || err))
   } finally {
     state.busy = ''
     render()
@@ -298,4 +302,5 @@ async function runDoctor() {
   }
 }
 
-load()
+load().then(maybeAutoRotate)
+setInterval(() => void maybeAutoRotate(), 60000)
