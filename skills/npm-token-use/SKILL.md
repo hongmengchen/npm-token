@@ -1,6 +1,8 @@
 ---
-name: npm-token
+name: npm-token-use
 description: 检查并更新 ~/.npmrc 里的 registry token（GitLab / npmjs 私有源）。当用户说 npm 报 E401/403、token 过期、GitLab PAT 要换新、要确认 .npmrc 里哪些 token 还有效、要把新 token 一次性写到多个项目的 registry 配置时使用。包含 npm-token 的 CLI 用法、退出码、回滚方式与安全约束。
+metadata:
+  category: tools
 ---
 
 # npm-token
@@ -62,6 +64,18 @@ npm-token check --json     # 给脚本/agent 解析
 - JWT 直接本地解 `exp`，不联网。
 - 其它 registry 试 `/-/whoami`。
 - `valid` 为 `null` 表示没问出来（网络/权限），不是失效。
+
+## 1.5 只读诊断与交互登录（doctor / alerts / login）
+
+```bash
+npm-token doctor --project . --json   # 只读诊断项目私有依赖路由、glab 与 npmjs 登录态
+npm-token alerts --json               # 只读输出到期告警（供 Harness Desk）
+npm-token --hd-check-v2               # HD 2 脱敏 JSON 检查
+npm-token --plugin-manifest           # 离线输出 Harness Terminal 插件清单
+```
+
+- `doctor` 最多验证 12 个私有包（仅向用户配置已登记的可信源发请求），退出码：`0` 正常（`ready`）、`1` 受阻（`blocked`）、`2` 待核实（`unknown`）。
+- `npm-token login npmjs` 与 `npm-token login glab --host git.example.com` 仅限用户在真实交互终端自行登录，**agent 不要直接调用**。
 
 ## 2. 换新 token
 
@@ -200,7 +214,7 @@ hmck upgrade npm-token
 
 ## 7. 在本仓库里改代码时
 
-- 用 `npx --yes skills@1.10.1 install --frozen-lockfile --agent claude-code` 校验或恢复锁定的构建副本；不要手工修改副本，修改 skill 应在 `hongmengchen/skills` 中进行。
+- 本仓库的 `skills/npm-token-use/SKILL.md` 是唯一维护源（由 `skill.go` 通过 `go:embed` 打进二进制）；合入 `main` 后会经 `.github/workflows/sync-skills.yml` 自动同步到 `hongmengchen/skills`。
 - 版本号在 `main.go` 的 `var version`；打 tag（`git tag vX.Y.Z && git push origin vX.Y.Z`）
   触发 `.github/workflows` 构建六平台二进制并发布。
 - 改完检查 `gofmt -l .`、`go vet ./...` 和 `go build -o npm-token .`。`go test ./...` 只在不挂载用户目录、凭据或配置的隔离环境中运行；不要在 Windows 主机直接运行完整测试。

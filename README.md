@@ -286,7 +286,7 @@ TUI 标题栏显示当前版本；独立二进制可按 `U` 更新，npm 管理�
 
 ## Agent skill
 
-`npm-token skill` 会把编入二进制的 [`SKILL.md`](https://github.com/hongmengchen/skills/tree/main/npm-token) 写到
+`npm-token skill` 会把编入二进制的 [`SKILL.md`](skills/npm-token-use/SKILL.md) 写到
 `~/.claude/skills/npm-token/SKILL.md`，agent 在新会话里就能看到这个工具的用法、退出码和
 「不要回显 token / 不要碰真实 .npmrc」这类约束。内容随二进制走，版本永远和程序一致：
 
@@ -300,13 +300,7 @@ npm-token skill --dir DIR  # 写到别的 skills 根目录
 
 ## 开发
 
-构建需要 Go 1.24+。Skill 的唯一维护源是 [skills 仓库](https://github.com/hongmengchen/skills/tree/main/npm-token)；本仓库跟踪 `.agents/skills/npm-token/` 中由工具生成的锁定版本，供源码构建和 `go install` 使用，不要手工修改。更新 skill 时应通过 skills 工具同步，并同时提交生成副本与锁文件。
-
-使用 Node.js 22.20.0+ 校验或恢复锁定版本：
-
-```bash
-npx --yes skills@1.10.1 install --frozen-lockfile --agent claude-code
-```
+构建需要 Go 1.24+。Skill 的唯一维护源是本仓库的 [`skills/npm-token-use/SKILL.md`](skills/npm-token-use/SKILL.md)，编译时通过 `go:embed` 直接嵌入二进制，并在合入 `main` 后经 `.github/workflows/sync-skills.yml` 自动同步到 [hongmengchen/skills](https://github.com/hongmengchen/skills)。
 
 完整测试仅在不挂载用户目录、凭据或配置的隔离环境中运行，不要在 Windows 主机上直接执行：
 
