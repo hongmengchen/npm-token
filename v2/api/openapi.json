@@ -1,0 +1,463 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "npm-token IPC",
+    "version": "2.0",
+    "description": "Local protocol 2. Paths are logical operation IDs. Transport is Desk IPC."
+  },
+  "paths": {
+    "/npm-token/check": {
+      "post": {
+        "operationId": "callCheck",
+        "x-ipc-arguments": [],
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "type": "string"
+                    },
+                    "file": {
+                      "type": "string"
+                    },
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/TokenItem"
+                      }
+                    },
+                    "auto": {
+                      "$ref": "#/components/schemas/Rotation"
+                    }
+                  },
+                  "required": [
+                    "version",
+                    "file",
+                    "items",
+                    "auto"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/npm-token/autoRefresh": {
+      "post": {
+        "operationId": "callAutoRefresh",
+        "x-ipc-arguments": [],
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "rotated": {
+                      "type": "integer"
+                    },
+                    "failed": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/npm-token/setToken": {
+      "post": {
+        "operationId": "callSetToken",
+        "x-ipc-arguments": [
+          "input"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "host": {
+                        "type": "string"
+                      },
+                      "token": {
+                        "type": "string",
+                        "format": "password",
+                        "writeOnly": true
+                      },
+                      "noVerify": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "host",
+                      "token"
+                    ]
+                  }
+                },
+                "required": [
+                  "input"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "tokenMasked": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "tokenMasked"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/npm-token/auto": {
+      "post": {
+        "operationId": "callAuto",
+        "x-ipc-arguments": [
+          "input"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "enabled": {
+                        "type": "boolean"
+                      },
+                      "ifDays": {
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "enabled"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Rotation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/npm-token/doctor": {
+      "post": {
+        "operationId": "callDoctor",
+        "x-ipc-arguments": [],
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/npm-token/glabStatus": {
+      "post": {
+        "operationId": "callGlabStatus",
+        "x-ipc-arguments": [],
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "cliFound": {
+                      "type": "boolean"
+                    },
+                    "hosts": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "host": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string"
+                          },
+                          "expiresAt": {
+                            "type": "string"
+                          },
+                          "user": {
+                            "type": "string"
+                          },
+                          "source": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "host",
+                          "status"
+                        ]
+                      }
+                    }
+                  },
+                  "required": [
+                    "cliFound"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/npm-token/glabLogin": {
+      "post": {
+        "operationId": "callGlabLogin",
+        "x-ipc-arguments": [
+          "input"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "host": {
+                        "type": "string"
+                      },
+                      "token": {
+                        "type": "string",
+                        "format": "password",
+                        "writeOnly": true
+                      }
+                    },
+                    "required": [
+                      "host",
+                      "token"
+                    ]
+                  }
+                },
+                "required": [
+                  "input"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/npm-token/glabLogout": {
+      "post": {
+        "operationId": "callGlabLogout",
+        "x-ipc-arguments": [
+          "input"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "input": {
+                    "type": "object",
+                    "properties": {
+                      "host": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "host"
+                    ]
+                  }
+                },
+                "required": [
+                  "input"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Decoded IPC value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "TokenReport": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "kind": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "token": {
+            "type": "string"
+          },
+          "expires_in": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        }
+      },
+      "TokenItem": {
+        "type": "object",
+        "properties": {
+          "report": {
+            "$ref": "#/components/schemas/TokenReport"
+          },
+          "message": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "report"
+        ]
+      },
+      "Rotation": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "ifDays": {
+            "type": "integer"
+          },
+          "lastCheck": {
+            "type": "string"
+          },
+          "lastMessage": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "ifDays"
+        ]
+      }
+    }
+  }
+}
